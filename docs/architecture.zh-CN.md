@@ -1,0 +1,154 @@
+# 架构设计、四层保障与配置
+
+[返回 README](../README.zh-CN.md) | [English](architecture.md) | 简体中文
+
+纯提示词审查很容易漏掉只读参数、算不准仓库变更，也没法可靠解析流式日志和超时状态。`trust-but-verify` 把语义判断和确定性 Python 护栏拆成三层，并按你本机实际装的 Agent 从单端平滑扩展到多端并行验证。
+
+## 两档执行模式：单 Agent 开箱即用，多 Agent 进阶验证
+
+| 执行模式 | 适用场景 | 执行方式 | 覆盖能力 |
+| :--- | :--- | :--- | :--- |
+| **单 Agent 模式**（`local-subagent` 或 `local-inline`） | 本机只有宿主 Agent（例如仅有 Codex 或仅有 Claude Code），或你明确只要本地审查 | 直接当只读审核 Skill 在宿主内运行（支持原生只读子代理时优先派子代理实现冷审隔离，否则内联只读），配合 `audit_runner.py prepare` 与 `verify` 校验零写入 | 全部 16 个透镜、本机上游 Skill 实时组合、运行前后 SHA-256 零写入基线、本地 `path:line` 证据与如实的 `local-*` 溯源 |
+| **多 Agent 交叉验证**（`cross-agent`） | 本机装了至少 1 个与宿主不同的外部审查 CLI，或你在指令里显式点名外部 CLI | 通过 `audit_runner.py run` 并行拉起外部只读 CLI 做独立冷审，再由宿主做完整本地源码核真 | 包含上述全部能力，额外解锁反同源跨模型独立视角、多端 `Consensus` / `Unique (<cli>)` 共识收敛、证伪指控归档与同会话追问 |
+
+单 Agent 用户不需要嵌套拉起一遍同名 CLI，也不用在 Codex 默认沙箱里折腾子进程提权；装了第二个 CLI 时，多 Agent 交叉验证能力才自动生效。
+
+## 三层职责划分
+
+1. **第 1 层：Skill 控制面（`SKILL.md` + 6 份 `references/*.md`，由宿主 Agent 运行）**
+   宿主 Agent 负责语义判断。它先推断审查范围、选定单端或多端执行模式、路由 16 个透镜并实时读取本机上游 Skill，再生成带范围约束的审查 Brief。执行完成后，由它对照本地源码核真，按你的提问语言写出最终报告。
+2. **第 2 层：确定性 Python 执行器（`scripts/*.py`，纯 Python 3.9+ 标准库）**
+   代码拆成 13 个职责单一的小模块（单文件均不超过 500 行），包揽所有必须稳定可复现的护栏。`probe` 只读探测本机 CLI 与配置，`prepare` 产出过滤版 `diff.patch` 与绑定目标仓库的运行前 SHA-256 快照，`run` 负责多端并行派发、只读隔离、凭据剥离、有界流式解析、`opencode` 插件模型透传及 fail-closed 事后 SHA-256 门禁，`verify` 为单 Agent 模式提供同一套事后门禁与清理，`cleanup` 按归属标记安全清理临时目录。
+3. **第 3 层：审查执行面（单 Agent 本地执行 或 7 个外部审查 CLI）**
+   单 Agent 模式下，宿主 Agent 或其原生只读子代理先读 `diff.patch` 再只读查阅 `<repo_root>`；多 Agent 模式下，外部 CLI 在 `<repo_root>` 上并行跑各个批次，翻看调用方、配置与 `git log`，按 `### Lens: <id>` 输出带 `path:line` 或 `commit <sha>` 证据的结论。
+
+## 六步执行流程
+
+1. **锁定输入**：按四级规则推断范围（用户显式指定 -> 当前对话刚改动或讨论的目标 -> 未提交工作区改动 -> 当前分支相对默认分支的 diff），锁定输出语言，并选定执行模式（无其他 CLI 或要求本地审时直接进单 Agent 模式；点名外部 CLI 时直接派发；其余情况按反同源推荐一次确认）。
+2. **透镜路由与 Skill 组合**：按场景自动配透镜或响应点名，只加载命中的 `references/lenses-*.md`，实时读取本机上游 Skill，并按每批透镜预算拆成并行批次（常规 1–4 个，慢路由 CLI 1–2 个）。
+3. **准备隔离工作目录**：运行 `audit_runner.py prepare`，在 `$TMPDIR/trust-but-verify-*` 下写入归属标记、过滤后的 `diff.patch`、运行前 `baseline.json`、审查 Brief 以及（多端模式下的）`jobs.json`。
+4. **执行审查与零写入门禁**：先向用户发一条简洁派发提示，随后多端模式跑 `audit_runner.py run`，单端模式本地只读审查后跑 `audit_runner.py verify`。只要仓库出现改动或采样失败，立刻以退出码 `3`（`DIRTY`）硬停。
+5. **核真与结果收敛**：对照本地源码核查全部 `P0`/`P1` 与核心指控，将多端重复根因合并为 `Consensus` / `Unique (<cli>)`，把证伪指控归档进独立表格。
+6. **输出报告与交接**：按你的输出语言交付报告（保留英文状态标记与如实的执行模式溯源）；除非触发指令明确授权审查后直接修复，否则目标仓库保持只读，交由用户拍板下一步。
+
+## 四层安全与可信保障
+
+把真实仓库交给 AI 审查会遇到四类典型风险：审查时改坏文件、沿用写代码同模型的盲区、编造与源码不符的缺陷，或者漏审透镜、暗中换了模型档位。`trust-but-verify` 按顺序用四层独立保障分别拦住这些问题，并把验证证据写进每份报告。
+
+![trust-but-verify 怎么保证审查既安全又可信](../assets/verification-layers.zh-CN.svg)
+
+### 01. 仓库零写入（SHA-256 基线门禁）
+
+每次审查前后（多端模式走 `prepare` + `run`，单端模式走 `prepare` + `verify`），`audit_runner.py` 都会对 Git `HEAD`、`git status --porcelain -uall`、暂存与未暂存 diff、`git show-ref`（全部分支与标签）、全部已跟踪与未跟踪文件磁盘内容和权限位以及未忽略空目录算一次 SHA-256 摘要（非 Git 目录遍历文件、权限位、软链接与空目录）。多端模式下，每个正式审查 CLI 还会注入只读参数、临时文件严格落在 `$TMPDIR/trust-but-verify-*`，并剥离无关云平台、危险 `GIT_*`、发布与友商凭据。
+
+运行结束后只要摘要有任意变化，或者采样本身出错，执行器立刻以退出码 `3`（`DIRTY`）硬停，中断后续汇报。
+
+**明确边界**：SHA-256 基线不覆盖 Git 仓库中的 `.gitignore` 忽略目录、非 Git 目录的缓存排除项（`.git`、`node_modules`、`.venv`、`venv`、`.pytest_cache`、`.DS_Store`）、refs 之外的 `.git/` 内部文件（hooks、本地 config）、仓库外软链接目标以及外部 CLI 自身出网行为。实验性适配器 `mcode` 仅事后校验，无法事前拦截写入。详见 [SECURITY.md](../SECURITY.md)。
+
+### 02. 视角独立与冷审（跨模型共识）
+
+- **单 Agent 模式**：宿主支持原生只读子代理时，优先派全新子代理（`local-subagent`）脱离写码上下文审查；无子代理能力时走内联只读（`local-inline`），并在溯源区如实标明单模型范围。
+- **多 Agent 交叉验证**：反同源优先推荐不同家族的外部 CLI（Claude Code -> `codex`；Codex -> `claude`，未装回退 `agy`）。每轮开启全新独立冷审会话（第 2 轮起只注简短已拍板权衡清单）。两路以上并行审查时，同一根因合并为 **`Consensus`**，单端独报标为 **`Unique (<cli>)`**，仓库未改时还可按原 `session_id` 发起同会话追问。
+
+### 03. 指控真实性（宿主本地核真）
+
+输出最终报告前，宿主 Agent 对照本地 `path:line`、符号定义和只读命令输出，逐条核验所有 `P0`、`P1` 以及核心逻辑、安全和架构指控：
+
+- 本地核实通过的缺陷标注 **`Host-Verified`**。
+- 未抽查的 `P2` 如实标注 **`External-Unverified`**。
+- 被本地源码证伪的外部指控单独归入证伪表格，每条附一行本地反证；若外部 CLI 用其他语言回复，保留其指控原文。
+
+### 04. 执行过程与覆盖溯源
+
+每份报告开头都会写明执行模式（`cross-agent`、`local-subagent` 或 `local-inline`），多端模式下直接从输出流解析实际 CLI 版本、`session_id`、模型名、推理档位、耗时、步数与工具调用数、Token 用量。模型与档位严格按五级来源链填充（`parsed > explicit > user config > local config > CLI default`），绝不靠猜。超时截断（`timeout_partial`）、重试、补救轮次、漏审透镜（`missing_lenses`）与内置基线回退（`Lens Fallback`）都会紧贴溯源表下方逐条列清。
+
+## 目录结构与渐进披露
+
+实际分发安装到用户机器上的内容全部放在 `skills/trust-but-verify/` 目录内，不含测试文件、Node 工具链或第三方包。`SKILL.md` 控制在约 12 KB，把适配器细则、报告模板和透镜准则拆到 `references/` 下按分支按需读取：
+
+```text
+trust-but-verify/
+├── .claude-plugin/               # Claude Code 插件与插件市场清单（唯一版本号来源）
+├── docs/                         # 渐进式专题文档（16 透镜与架构设计，中英双语）
+├── skills/trust-but-verify/      # 实际安装的 Skill 分发体（由单测白名单严格守卫）
+│   ├── SKILL.md                  # 宿主 Agent 六步控制面
+│   ├── agents/openai.yaml        # Codex 界面元数据与手动触发策略
+│   ├── references/               # 按分支与命中透镜按需加载的参考文档
+│   │   ├── cli-adapters.md       # 7 个审查 CLI 能力、深度映射、配置与 jobs.json 契约
+│   │   ├── report-format.md      # 冷审 Brief、同会话追问 Brief 与最终报告模板
+│   │   ├── lenses-upstream.md    # 基础工程 4 透镜（本机上游 Skill + 离线基线）
+│   │   ├── lenses-critique.md    # 批判性思维 7 透镜
+│   │   ├── lenses-audit.md       # 工程治理与复盘 3 透镜
+│   │   └── lenses-product.md     # 产品体验 2 透镜（ux-friction、motion）
+│   └── scripts/                  # 纯 Python 3.9+ 标准库执行器（13 个模块，均 <= 500 行）
+│       ├── audit_runner.py       # 命令行入口：probe / prepare / run / verify / cleanup
+│       ├── safe_io.py            # dir_fd 锚定原子文件读写与仓外路径边界守卫
+│       ├── session_store.py      # 仓外目录、严格基线绑定与无竞态安全清理
+│       ├── baseline_gate.py      # Git/非 Git 磁盘直算 SHA-256 基线（含空目录与权限位）
+│       ├── workspace.py          # 过滤版 diff.patch（含零提交工作树）与加固 Git 命令
+│       ├── registry.py           # 7 个 CLI 画像、档位夹逼与本地只读探测
+│       ├── user_config.py        # 原子化 ~/.config/trust-but-verify/config.json 加载器
+│       ├── process_exec.py       # 有界子进程捕获/流式执行、进程组终止与凭据剥离脱敏
+│       ├── stream_filters.py     # 各 CLI JSONL 流式行裁剪过滤器
+│       ├── parsers.py            # 各 CLI stdout/stderr/JSONL 流与溯源信息解析器
+│       ├── adapters.py           # 任务解析、统一分派表与 codex / claude 适配器
+│       ├── opencode_adapter.py   # opencode --pure + models --verbose 透传与 180s 收尾轮
+│       └── cli_adapters_extra.py # agy / kimi / mcode / grok 适配器
+├── scripts/release_tool.py       # 发版 tag 校验与 CHANGELOG 发布说明提取工具
+└── tests/                        # 仓根单测套件（不随 Skill 分发进用户目录）
+```
+
+### 几个关键设计取舍
+
+- **不写死任何模型型号**：模型更迭远快于 Skill 发版。默认不传 `model`，直接沿用你本机各个 CLI 已经配好的默认模型；审查深度（`light` / `standard` / `deep`）只调推理档位，绝不私自换模型。
+- **测试留在仓库根目录**：`skills/trust-but-verify/` 会被直接装进用户环境，把 `tests/` 放在仓根可以避免测试桩进入安装目录，也不会污染被审查仓库的工作区。
+- **通用透传 `opencode --pure` 插件模型**：`--pure` 会为了安全禁用本地插件与 MCP，导致插件动态注册的模型列表消失。适配器在派发前先跑一次 `opencode models <provider> --verbose`，再把查到的模型元数据与合法 `variants` 通过 `OPENCODE_CONFIG_CONTENT` 注入纯模式会话。
+
+## 宿主支持矩阵
+
+| 宿主 Agent | v0.1 支持档位 | 安装与调用 | 说明 |
+| :--- | :--- | :--- | :--- |
+| **Claude Code** | 承诺并实测 | `npx skills add`（`/trust-but-verify`）或原生插件（`/trust-but-verify:trust-but-verify`） | 单装即走单 Agent 模式；本机有其他 CLI 时反同源默认首推 `codex` |
+| **Codex** | 承诺并实测 | `npx skills add`（`$trust-but-verify`） | 单装即走单 Agent 模式且无需子进程提权；开启多 Agent 交叉验证（`audit_runner.py run`）时反同源首推 `claude`（未装回退 `agy`），默认 `workspace-write` 沙箱需批准提权 |
+| `agy`、`opencode`、Gemini CLI、Cursor/Grok Build 及其他支持 SKILL.md 与 shell 的 Agent | 文档提及（未实测） | `npx skills add -a <agent>` | 单 Agent 与多 Agent 模式均可使用；Gemini CLI 不识别 `disable-model-invocation`，可能被模型自动触发 |
+| `claude.ai` 网页/桌面端上传、Skills API | 不支持 | — | 无本机 shell 与代码仓工作区，无法跑 `audit_runner.py` 的 SHA-256 零写入校验 |
+
+## 外部审查 CLI 支持面（多 Agent 进阶能力）
+
+| 审查 CLI（别名） | 档位 | 只读保障机制 | 透镜预算 |
+| :--- | :--- | :--- | :---: |
+| `codex` | 正式 | 原生 `--sandbox read-only`（嵌套沙箱受阻时默认 fail-closed；优先跳出宿主外层沙箱，或经任务/本机配置显式放行） | 1–4 |
+| `claude` | 正式 | `--tools "Read,Grep,Glob"` + `--permission-mode plan` + `--strict-mcp-config` | 1–4 |
+| `opencode` | 正式 | `--pure --agent plan`，禁用写/bash/MCP、隔离附件目录，通过 `opencode models --verbose` 通用透传插件注册模型 | 1–4 |
+| `agy` | 正式 | `--mode plan --disable-slash-commands`，禁用写/联网/子代理/`mcp(*)`，只读命令白名单正则 | 1–4 |
+| `grok` | 正式 | `--permission-mode plan --disable-web-search --no-subagents --no-memory --disallowed-tools` | 1–4 |
+| `kimi` | 正式（慢路由） | 冷审注入 `--agent-file` 禁用写/shell/联网/子代理工具（`-S` 追问受限于 Kimi CLI 参数互斥，沿用该会话原有配置） | 1–2 |
+| `mcode`（`minimax`） | 实验性 | 仅提示词约束 + 事后 SHA-256 零写入基线校验（无法事前拦截写操作） | 1–4 |
+
+## 可选本机配置
+
+开箱即用，无需任何配置。如果你在多 Agent 模式下想给审查设一套独立的个人默认值（比如平时写代码让 Codex 保持 `medium`，跑审查时默认走 `high`，或者配几个模型短别名、把慢模型限制到 2 个透镜），可以在 `~/.config/trust-but-verify/config.json` 创建可选配置文件。不要在这里放 API Key：
+
+```json
+{
+  "reviewers": {
+    "codex": { "effort": "high" }
+  },
+  "aliases": {
+    "fast-oc": "opencode:provider/model-id"
+  },
+  "slow_model_patterns": ["*/slow-tier/*"],
+  "host_preferred_reviewer": {
+    "codex": "agy"
+  },
+  "default_output_language": "zh-CN"
+}
+```
+
+## 开发与验证
+
+CI 在 Linux 与 macOS 上运行 Python 3.9–3.14 测试矩阵、Ruff 静态与格式检查、Skill 结构与双语文档/SVG 一致性校验以及 `claude plugin validate .`。这些测试验证的是脚本和替身适配器，不代表对用户本机真实第三方 CLI 的零写入担保。
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v
+```

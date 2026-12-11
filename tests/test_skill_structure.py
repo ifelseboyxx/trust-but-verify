@@ -1,0 +1,327 @@
+"""Repository-level skill structure, manifest, hygiene, and README parity validation."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+import unittest
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+ROOT_SCRIPTS = REPO_ROOT / "scripts"
+if str(ROOT_SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(ROOT_SCRIPTS))
+
+import release_tool
+
+SKILL_NAME = "trust-but-verify"
+SKILL_DIR = REPO_ROOT / "skills" / SKILL_NAME
+SKILL_MD = SKILL_DIR / "SKILL.md"
+MAX_SKILL_MD_BYTES = 20_000
+MAX_DESCRIPTION_CHARS = 1024
+MAX_PY_SOURCE_LINES = 500
+HOST_PATH_RE = re.compile(r"(?:/Users/[A-Za-z0-9._-]+|C:\\Users\\[A-Za-z0-9._-]+)")
+SECRET_LEAK_RE = re.compile(r"\b(?:gh[pou]_[A-Za-z0-9]{12,}|github_pat_[A-Za-z0-9_]{12,}|AKIA[0-9A-Z]{16})\b")
+IGNORED_SCAN_PREFIXES = (
+    ".git/",
+    ".scratch/",
+    ".ruff_cache/",
+    ".pytest_cache/",
+    ".mypy_cache/",
+    ".venv/",
+    "venv/",
+)
+
+
+def _parse_frontmatter(text: str) -> tuple[dict[str, str], str]:
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        raise AssertionError("SKILL.md must start with YAML frontmatter delimiter '---'")
+    end_idx = -1
+    for i in range(1, len(lines)):
+        if lines[i].strip() == "---":
+            end_idx = i
+            break
+    if end_idx == -1:
+        raise AssertionError("SKILL.md frontmatter is missing closing '---'")
+    fm_lines = lines[1:end_idx]
+    fm: dict[str, str] = {}
+    for line in fm_lines:
+        if not line.strip() or line.strip().startswith("#"):
+            continue
+        if ":" in line and not line[0].isspace():
+            key, _, val = line.partition(":")
+            fm[key.strip()] = val.strip().strip('"').strip("'")
+    return fm, "\n".join(fm_lines)
+
+
+def _extract_heading_levels_and_code_blocks(md_text: str) -> tuple[list[int], list[tuple[str, str]]]:
+    levels: list[int] = []
+    blocks: list[tuple[str, str]] = []
+    in_fence = False
+    fence_marker = ""
+    fence_lang = ""
+    current_body: list[str] = []
+    for line in md_text.splitlines():
+        stripped = line.lstrip()
+        if not in_fence:
+            m_fence = re.match(r"^(`{3,}|~{3,})([A-Za-z0-9_-]*)", stripped)
+            if m_fence:
+                in_fence = True
+                fence_marker = m_fence.group(1)
+                fence_lang = m_fence.group(2).lower()
+                current_body = []
+                continue
+            m_head = re.match(r"^(#{1,6})\s+", line)
+            if m_head:
+                levels.append(len(m_head.group(1)))
+        else:
+            if stripped.startswith(fence_marker) and stripped.strip() == fence_marker:
+                in_fence = False
+                blocks.append((fence_lang, "\n".join(current_body)))
+                current_body = []
+            else:
+                current_body.append(line)
+    if in_fence:
+        raise AssertionError("unclosed fenced code block in README")
+    return levels, blocks
+
+
+class SkillStructureTests(unittest.TestCase):
+    def test_skill_frontmatter_and_size(self) -> None:
+        raw_bytes = SKILL_MD.read_bytes()
+        self.assertLess(len(raw_bytes), MAX_SKILL_MD_BYTES, "SKILL.md exceeds 20,000 bytes")
+        text = raw_bytes.decode("utf-8")
+        fm, raw_fm = _parse_frontmatter(text)
+
+        self.assertEqual(fm.get("name"), SKILL_NAME)
+        self.assertEqual(SKILL_DIR.name, SKILL_NAME)
+        desc = fm.get("description", "")
+        self.assertTrue(desc, "SKILL.md description must be non-empty")
+        self.assertLessEqual(len(desc), MAX_DESCRIPTION_CHARS)
+        self.assertEqual(fm.get("disable-model-invocation"), "true")
+        self.assertNotIn("policy:", raw_fm, "SKILL.md frontmatter must not contain policy:")
+        self.assertNotIn("version:", raw_fm, "SKILL.md must not duplicate version")
+
+    def test_skill_directory_strict_whitelist(self) -> None:
+        files = sorted(p for p in SKILL_DIR.rglob("*") if p.is_file())
+        self.assertTrue(files, "skill directory must not be empty")
+        for path in files:
+            rel = path.relative_to(SKILL_DIR).as_posix()
+            self.assertNotIn("__pycache__", rel, f"bytecode cache forbidden in skill dir: {rel}")
+            self.assertNotIn("__tests__", rel, f"tests forbidden in skill dir: {rel}")
+            allowed = (
+                rel == "SKILL.md"
+                or rel == "agents/openai.yaml"
+                or (rel.startswith("references/") and rel.endswith(".md") and rel.count("/") == 1)
+                or (rel.startswith("scripts/") and rel.endswith(".py") and rel.count("/") == 1)
+            )
+            self.assertTrue(allowed, f"unexpected file inside distribution skill directory: {rel}")
+
+    def test_skill_links_and_script_references_exist(self) -> None:
+        link_re = re.compile(r"\[[^\]]+\]\(([^)#]+)(?:#[^)]*)?\)")
+        script_re = re.compile(r"python3\s+<skill_dir>/(scripts/[A-Za-z0-9_.-]+\.py)")
+        md_files = [SKILL_MD] + sorted((SKILL_DIR / "references").glob("*.md"))
+        for md in md_files:
+            text = md.read_text(encoding="utf-8")
+            for m in link_re.finditer(text):
+                href = m.group(1).strip()
+                if href.startswith(("http://", "https://", "mailto:", "file:///")):
+                    continue
+                target = (md.parent / href).resolve()
+                self.assertTrue(target.exists(), f"broken relative link in {md.relative_to(REPO_ROOT)}: {href}")
+            for m in script_re.finditer(text):
+                script_target = (SKILL_DIR / m.group(1)).resolve()
+                self.assertTrue(script_target.is_file(), f"missing script ref in {md.name}: {m.group(1)}")
+
+    def test_claude_plugin_manifests_and_single_version_source(self) -> None:
+        plugin_path = REPO_ROOT / ".claude-plugin" / "plugin.json"
+        mp_path = REPO_ROOT / ".claude-plugin" / "marketplace.json"
+        plugin = json.loads(plugin_path.read_text(encoding="utf-8"))
+        mp = json.loads(mp_path.read_text(encoding="utf-8"))
+
+        self.assertEqual(plugin.get("name"), SKILL_NAME)
+        version = str(plugin.get("version") or "")
+        self.assertEqual(release_tool.parse_semver_tag(f"v{version}"), version)
+        for req_key in ("description", "license", "repository"):
+            self.assertTrue(plugin.get(req_key), f"plugin.json missing {req_key}")
+        self.assertTrue(isinstance(plugin.get("author"), dict) and plugin["author"].get("name"))
+
+        self.assertEqual(mp.get("name"), SKILL_NAME)
+        self.assertTrue(isinstance(mp.get("owner"), dict) and mp["owner"].get("name"))
+        plugins = mp.get("plugins")
+        self.assertTrue(isinstance(plugins, list) and len(plugins) == 1)
+        entry = plugins[0]
+        self.assertEqual(entry.get("name"), SKILL_NAME)
+        self.assertEqual(entry.get("source"), "./")
+        self.assertTrue(entry.get("description"))
+        self.assertNotIn("version", entry, "marketplace.json must not duplicate version")
+
+    def test_python_files_under_line_limit_and_no_private_leakage(self) -> None:
+        for base in (SKILL_DIR / "scripts", REPO_ROOT / "scripts"):
+            for py_file in sorted(base.glob("*.py")):
+                line_count = len(py_file.read_text(encoding="utf-8").splitlines())
+                self.assertLessEqual(
+                    line_count,
+                    MAX_PY_SOURCE_LINES,
+                    f"{py_file.relative_to(REPO_ROOT)} has {line_count} lines (limit {MAX_PY_SOURCE_LINES})",
+                )
+
+        raw_forbidden = os.environ.get("TBV_FORBIDDEN_TOKENS", "")
+        extra_forbidden = [t.strip().lower() for t in raw_forbidden.split(",") if t.strip()]
+        for path in sorted(REPO_ROOT.rglob("*")):
+            if not path.is_file():
+                continue
+            rel = path.relative_to(REPO_ROOT).as_posix()
+            if rel.startswith(IGNORED_SCAN_PREFIXES) or "__pycache__" in path.parts:
+                continue
+            text = path.read_text(encoding="utf-8", errors="replace")
+            if rel != "tests/test_skill_structure.py":
+                self.assertIsNone(HOST_PATH_RE.search(text), f"hardcoded local home path found in {rel}")
+            if not rel.startswith("tests/"):
+                self.assertIsNone(SECRET_LEAK_RE.search(text), f"possible secret literal found in {rel}")
+            lowered = text.lower()
+            for token in extra_forbidden:
+                self.assertNotIn(token, lowered, f"forbidden token {token!r} found in {rel}")
+
+    def test_bilingual_docs_heading_code_and_svg_parity(self) -> None:
+        doc_pairs = (
+            ("README.md", "README.zh-CN.md", 1),
+            ("docs/lenses.md", "docs/lenses.zh-CN.md", 1),
+            ("docs/architecture.md", "docs/architecture.zh-CN.md", 1),
+        )
+        link_re = re.compile(r"\[[^\]]+\]\(([^)#]+)(?:#[^)]*)?\)")
+        img_re = re.compile(r"!\[[^\]]*\]\(([^)]+)\)")
+        referenced_assets: set[Path] = set()
+
+        for en_rel, zh_rel, expected_imgs in doc_pairs:
+            en_path = REPO_ROOT / en_rel
+            zh_path = REPO_ROOT / zh_rel
+            self.assertTrue(en_path.is_file(), f"missing {en_rel}")
+            self.assertTrue(zh_path.is_file(), f"missing {zh_rel}")
+
+            en_text = en_path.read_text(encoding="utf-8")
+            zh_text = zh_path.read_text(encoding="utf-8")
+            self.assertIn(Path(zh_rel).name, en_text)
+            self.assertIn(Path(en_rel).name, zh_text)
+
+            en_levels, en_blocks = _extract_heading_levels_and_code_blocks(en_text)
+            zh_levels, zh_blocks = _extract_heading_levels_and_code_blocks(zh_text)
+            self.assertEqual(en_levels, zh_levels, f"{en_rel} and {zh_rel} heading hierarchies must match")
+            self.assertEqual(
+                [lang for lang, _ in en_blocks],
+                [lang for lang, _ in zh_blocks],
+                f"{en_rel} and {zh_rel} fenced code block languages must match",
+            )
+            for idx, ((lang, en_body), (_, zh_body)) in enumerate(zip(en_blocks, zh_blocks)):
+                if lang in ("bash", "sh", "zsh"):
+                    self.assertEqual(en_body, zh_body, f"{en_rel} vs {zh_rel} shell block #{idx + 1} must match")
+                elif lang == "json":
+                    en_obj = json.loads(en_body)
+                    zh_obj = json.loads(zh_body)
+                    self._assert_json_schema_parity(en_obj, zh_obj, f"{en_rel} vs {zh_rel} json block #{idx + 1}")
+                elif lang in ("text", "markdown"):
+                    self.assertTrue(
+                        any("\u4e00" <= ch <= "\u9fff" for ch in zh_body),
+                        f"{zh_rel} localized {lang} block #{idx + 1} should contain Chinese copy",
+                    )
+
+            for p, text in ((en_path, en_text), (zh_path, zh_text)):
+                for m in link_re.finditer(text):
+                    href = m.group(1).strip()
+                    if href.startswith(("http://", "https://", "mailto:")):
+                        continue
+                    self.assertTrue((p.parent / href).resolve().exists(), f"broken link in {p.name}: {href}")
+
+            en_imgs = [
+                href
+                for m in img_re.finditer(en_text)
+                if not (href := m.group(1).strip()).startswith(("http://", "https://"))
+            ]
+            zh_imgs = [
+                href
+                for m in img_re.finditer(zh_text)
+                if not (href := m.group(1).strip()).startswith(("http://", "https://"))
+            ]
+            self.assertEqual(len(en_imgs), expected_imgs, f"{en_rel} expected {expected_imgs} local SVG(s)")
+            self.assertEqual(len(en_imgs), len(zh_imgs), f"{en_rel} and {zh_rel} image counts must match")
+
+            for en_img, zh_img in zip(en_imgs, zh_imgs):
+                self.assertTrue(
+                    en_img.endswith(".svg") and not en_img.endswith(".zh-CN.svg"),
+                    f"{en_rel} must use English SVG: {en_img}",
+                )
+                expected_zh = f"{en_img[:-4]}.zh-CN.svg"
+                self.assertEqual(zh_img, expected_zh, f"{zh_rel} must use {expected_zh}, got {zh_img}")
+                en_asset = (en_path.parent / en_img).resolve()
+                zh_asset = (zh_path.parent / zh_img).resolve()
+                self.assertTrue(en_asset.is_file(), f"missing English SVG asset: {en_img}")
+                self.assertTrue(zh_asset.is_file(), f"missing Chinese SVG asset: {zh_img}")
+                referenced_assets.add(en_asset)
+                referenced_assets.add(zh_asset)
+
+        asset_svgs = sorted((REPO_ROOT / "assets").glob("*.svg"))
+        self.assertEqual(len(asset_svgs), 6, "assets/ must contain the 6 bilingual SVG diagrams")
+        for svg_path in asset_svgs:
+            svg_text = svg_path.read_text(encoding="utf-8")
+            root = ET.fromstring(svg_text)
+            self.assertTrue(root.tag.endswith("svg"), f"invalid SVG root element in {svg_path.name}")
+            self.assertIn(svg_path.resolve(), referenced_assets, f"unreferenced SVG asset: assets/{svg_path.name}")
+            if svg_path.name.endswith(".zh-CN.svg"):
+                self.assertTrue(
+                    any("\u4e00" <= ch <= "\u9fff" for ch in svg_text),
+                    f"Chinese SVG must contain Chinese copy: assets/{svg_path.name}",
+                )
+
+    def _assert_json_schema_parity(self, en_val: object, zh_val: object, ctx: str) -> None:
+        self.assertIs(type(en_val), type(zh_val), f"{ctx}: type mismatch {type(en_val)} vs {type(zh_val)}")
+        if isinstance(en_val, dict) and isinstance(zh_val, dict):
+            self.assertEqual(set(en_val), set(zh_val), f"{ctx}: keys differ")
+            for k in en_val:
+                self._assert_json_schema_parity(en_val[k], zh_val[k], f"{ctx}.{k}")
+        elif isinstance(en_val, list) and isinstance(zh_val, list):
+            self.assertEqual(len(en_val), len(zh_val), f"{ctx}: list length mismatch")
+            for i, (a, b) in enumerate(zip(en_val, zh_val)):
+                self._assert_json_schema_parity(a, b, f"{ctx}[{i}]")
+
+    def test_zero_emoji_changelog_parity_openai_yaml_and_pinned_workflows(self) -> None:
+        emoji_re = re.compile(r"[\U0001F300-\U0001FAFF\U00002600-\U000027BF]")
+        for path in sorted(REPO_ROOT.rglob("*")):
+            if not path.is_file():
+                continue
+            rel = path.relative_to(REPO_ROOT).as_posix()
+            if rel.startswith(IGNORED_SCAN_PREFIXES) or "__pycache__" in path.parts:
+                continue
+            text = path.read_text(encoding="utf-8", errors="replace")
+            self.assertIsNone(emoji_re.search(text), f"emoji found in tracked file: {rel}")
+
+        plugin_ver = json.loads((REPO_ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
+        changelog = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        self.assertRegex(changelog, rf"(?m)^##\s+\[{re.escape(plugin_ver)}\]")
+
+        openai_yaml = (SKILL_DIR / "agents" / "openai.yaml").read_text(encoding="utf-8")
+        for req in (
+            "interface:",
+            "display_name:",
+            "short_description:",
+            "default_prompt:",
+            "allow_implicit_invocation: false",
+        ):
+            self.assertIn(req, openai_yaml)
+
+        sha_uses_re = re.compile(r"uses:\s+([^\s#]+)")
+        for wf in sorted((REPO_ROOT / ".github" / "workflows").glob("*.yml")):
+            wf_text = wf.read_text(encoding="utf-8")
+            self.assertIn("permissions:", wf_text, f"{wf.name} must declare explicit permissions")
+            for m in sha_uses_re.finditer(wf_text):
+                ref = m.group(1)
+                if ref.startswith("./"):
+                    continue
+                self.assertRegex(ref, r"@[0-9a-f]{40}$", f"{wf.name} action must be pinned to 40-char SHA: {ref}")
+
+
+if __name__ == "__main__":
+    unittest.main()

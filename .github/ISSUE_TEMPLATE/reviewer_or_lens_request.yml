@@ -1,0 +1,20 @@
+name: Reviewer adapter or Lens proposal
+description: Propose a new external Reviewer CLI adapter or a new named Lens.
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Proposal type
+      options:
+        - Reviewer CLI adapter
+        - Named review Lens
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details and read-only contract
+      description: For a Reviewer, explain its headless flags, read-only enforcement mechanism, and real-world test evidence. For a Lens, describe its focus, required checks, and exit criterion.
+    validations:
+      required: true

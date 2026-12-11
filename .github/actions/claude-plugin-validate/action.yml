@@ -1,0 +1,23 @@
+name: Install Claude Code and validate plugin
+description: Install the official Claude Code CLI with retry and run `claude plugin validate .`.
+runs:
+  using: composite
+  steps:
+    - name: Install Claude Code (with retry)
+      shell: bash
+      run: |
+        set -euo pipefail
+        for attempt in 1 2 3; do
+          if curl -fsSL https://claude.ai/install.sh | bash; then
+            break
+          fi
+          if [ "$attempt" -eq 3 ]; then
+            echo "Failed to install Claude Code after 3 attempts" >&2
+            exit 1
+          fi
+          sleep $((attempt * 5))
+        done
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+    - name: Validate plugin and marketplace manifests
+      shell: bash
+      run: claude plugin validate .

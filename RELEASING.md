@@ -1,0 +1,37 @@
+# Releasing `trust-but-verify`
+
+## Invariants
+
+- **Single version source**: Version is stored only in `.claude-plugin/plugin.json` (never duplicated in `.claude-plugin/marketplace.json` or `SKILL.md`).
+- **SemVer tags**: `vX.Y.Z` (first release `v0.1.0`). Published tags are immutable. Never delete or force-move a published tag; fix forward with a patch release.
+- **Release notes**: Maintained manually in `CHANGELOG.md` (Keep a Changelog format, English-only) and extracted automatically by `scripts/release_tool.py`.
+
+## Pre-Release Manual Smoke Checklist
+
+CI verifies the Python 3.9–3.14 test matrix, Ruff lint and format checks, skill structure, bilingual README and SVG asset parity, and `claude plugin validate .`. Before tagging a release, manually verify on a clean environment:
+
+1. **Install channels**:
+   - `npx skills add ifelseboyxx/trust-but-verify -g -a claude-code -a codex`
+   - Claude Code native plugin (`claude plugin marketplace add ifelseboyxx/trust-but-verify` + `claude plugin install trust-but-verify@trust-but-verify`)
+2. **Committed hosts**:
+   - **Claude Code**: invoke `/trust-but-verify` (and `/trust-but-verify:trust-but-verify` via native plugin), confirm `CLEAN` Zero-write baseline and at least one `Host-Verified` finding.
+   - **Codex**: invoke `$trust-but-verify` under default `workspace-write` sandbox, confirm escalation for `audit_runner.py run` succeeds and emits a grounded report with `CLEAN` baseline.
+3. **Reviewers**:
+   - Live smoke run on each official Reviewer (`codex`, `claude`, `opencode`, `agy`, `grok`, `kimi`) and probe/smoke check on experimental `mcode`.
+   - Record verified versions in the GitHub Release notes (`Tested with` section if desired).
+
+## Release Steps
+
+1. Bump `version` in `.claude-plugin/plugin.json` and add the matching `## [X.Y.Z] - YYYY-MM-DD` section to `CHANGELOG.md`.
+2. Run local checks:
+   ```bash
+   PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v
+   python3 scripts/release_tool.py verify-tag vX.Y.Z
+   ```
+3. Merge the release PR into `main` and wait for CI to pass.
+4. Tag merged `main` and push the tag to trigger `.github/workflows/release.yml`:
+   ```bash
+   git checkout main && git pull --ff-only origin main
+   git tag -a vX.Y.Z -m "vX.Y.Z"
+   git push origin vX.Y.Z
+   ```

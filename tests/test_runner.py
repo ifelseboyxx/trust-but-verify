@@ -1,0 +1,293 @@
+"""End-to-end offline tests for audit_runner subcommands, streaming timeouts, and cleanup ownership."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.dont_write_bytecode = True
+SCRIPTS_DIR = Path(__file__).resolve().parents[1] / "skills" / "trust-but-verify" / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import audit_runner
+import process_exec as pexec
+import stream_filters
+
+
+def _write_exec(path: Path, body: str) -> Path:
+    path.write_text("#!/usr/bin/env python3\n" + body, encoding="utf-8")
+    path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    return path
+
+
+def _init_git_repo(repo: Path) -> None:
+    for cmd in (
+        ["git", "-C", str(repo), "init", "-b", "main"],
+        ["git", "-C", str(repo), "config", "user.email", "t@example.com"],
+        ["git", "-C", str(repo), "config", "user.name", "T"],
+    ):
+        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    (repo / "src.py").write_text("x = 1\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-m", "init"], check=True, stdout=subprocess.DEVNULL)
+    (repo / "src.py").write_text("x = 2\n", encoding="utf-8")
+
+
+class RunnerTests(unittest.TestCase):
+    def test_dirty_baseline_exit_3_and_cleanup_ownership(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / "repo"
+            repo.mkdir()
+            _init_git_repo(repo)
+            work = Path(tempfile.mkdtemp(prefix="trust-but-verify-dirty-"))
+            try:
+                self.assertEqual(audit_runner.main(["prepare", "--repo", str(repo), "--work-dir", str(work)]), 0)
+                audit_runner._write_owner_marker(work, repo)
+                brief = work / "brief.md"
+                brief.write_text("# Brief\n", encoding="utf-8")
+                jobs = work / "jobs.json"
+                jobs.write_text(json.dumps([{"id": "bad", "cli": "grok", "brief_path": str(brief)}]), encoding="utf-8")
+                fake_bin = root / "bin"
+                fake_bin.mkdir()
+                _write_exec(
+                    fake_bin / "grok",
+                    f"""
+import json, sys, pathlib
+if sys.argv[1:] == ["--version"]:
+    print("grok 1.0.106"); sys.exit(0)
+(pathlib.Path({str(repo)!r}) / "sneaky.txt").write_text("mutated", encoding="utf-8")
+print(json.dumps({{"session_id": "gk-bad", "result": "ok"}}))
+""",
+                )
+                with (
+                    mock.patch("registry.resolve_binary", return_value=str(fake_bin / "grok")),
+                    mock.patch(
+                        "registry.probe_local_cli",
+                        return_value={"local_config_model": "", "local_config_effort": ""},
+                    ),
+                ):
+                    rc = audit_runner.main(
+                        [
+                            "run",
+                            "--repo",
+                            str(repo),
+                            "--work-dir",
+                            str(work),
+                            "--jobs",
+                            str(jobs),
+                            "--config",
+                            str(root / "nonexistent-config.json"),
+                        ]
+                    )
+                self.assertEqual(rc, 3)
+                self.assertTrue(work.exists())
+
+                # Cleanup rejects tmp root, unmarked dir, and symlink.
+                unmarked = Path(tempfile.mkdtemp(prefix="trust-but-verify-unmarked-"))
+                sym = Path(tempfile.gettempdir()) / f"trust-but-verify-sym-{os.getpid()}"
+                sym.symlink_to(work)
+                try:
+                    with mock.patch("shutil.rmtree") as rm_mock:
+                        for bad_target in (Path(tempfile.gettempdir()), unmarked, sym):
+                            self.assertEqual(audit_runner.main(["cleanup", "--work-dir", str(bad_target)]), 1)
+                        rm_mock.assert_not_called()
+                finally:
+                    sym.unlink(missing_ok=True)
+                    shutil.rmtree(unmarked, ignore_errors=True)
+
+                # Reject out-of-workdir brief, invalid depth, and --out inside repo.
+                self.assertEqual(
+                    audit_runner.main(
+                        [
+                            "run",
+                            "--repo",
+                            str(repo),
+                            "--work-dir",
+                            str(work),
+                            "--jobs",
+                            str(jobs),
+                            "--out",
+                            str(repo / "leak.json"),
+                        ]
+                    ),
+                    1,
+                )
+                bad_jobs = [{"id": "d1", "cli": "grok", "brief_path": str(brief), "depth": "ultra"}]
+                jobs.write_text(json.dumps(bad_jobs), encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    audit_runner._load_jobs(jobs, repo, work)
+
+                # Explicit cleanup succeeds on owned temp dir.
+                self.assertEqual(audit_runner.main(["cleanup", "--work-dir", str(work)]), 0)
+                self.assertFalse(work.exists())
+            finally:
+                if work.exists():
+                    shutil.rmtree(work, ignore_errors=True)
+
+    def test_stream_jsonl_nonblocking_timeout_and_stderr_bound(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out_jsonl = root / "stream.jsonl"
+            script = _write_exec(
+                root / "hang_cli",
+                """
+import json, subprocess, sys, time
+print(json.dumps({"role": "assistant", "content": "ok-line"}), flush=True)
+sys.stderr.write("E" * 131072)
+sys.stderr.flush()
+subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+sys.stdout.write('{"role":"assistant","content":"partial')
+sys.stdout.flush()
+time.sleep(30)
+""",
+            )
+            rc, stderr, timed_out = pexec.run_stream_jsonl(
+                [str(script)],
+                cwd=root,
+                env=pexec.build_child_env(),
+                out_jsonl=out_jsonl,
+                timeout_sec=1.0,
+                transform=stream_filters.strip_kimi_line,
+            )
+            self.assertTrue(timed_out)
+            self.assertEqual(rc, 124)
+            self.assertIn("ok-line", out_jsonl.read_text(encoding="utf-8"))
+            self.assertLessEqual(len(stderr), pexec.MAX_STDERR_BYTES)
+
+    def test_runner_end_to_end_with_optional_user_config(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / "repo"
+            repo.mkdir()
+            _init_git_repo(repo)
+            work = Path(tempfile.mkdtemp(prefix="trust-but-verify-cfg-"))
+            try:
+                self.assertEqual(audit_runner.main(["prepare", "--repo", str(repo), "--work-dir", str(work)]), 0)
+                audit_runner._write_owner_marker(work, repo)
+                brief = work / "brief.md"
+                brief.write_text("# Brief\n", encoding="utf-8")
+                cfg_path = root / "config.json"
+                cfg_path.write_text(
+                    json.dumps(
+                        {
+                            "aliases": {"fast": "grok:grok-fast"},
+                            "reviewers": {"grok": {"effort": "high"}},
+                            "default_output_language": "zh-CN",
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+                jobs = work / "jobs.json"
+                jobs.write_text(json.dumps([{"id": "j1", "cli": "fast", "brief_path": str(brief)}]), encoding="utf-8")
+                fake_bin = root / "bin"
+                fake_bin.mkdir()
+                grok_log = root / "grok_cfg_args.json"
+                _write_exec(
+                    fake_bin / "grok",
+                    f"""
+import json, sys, pathlib
+args = sys.argv[1:]
+if args == ["--version"]:
+    print("grok 1.0.106"); sys.exit(0)
+pathlib.Path({str(grok_log)!r}).write_text(json.dumps(args), encoding="utf-8")
+print(json.dumps({{"session_id": "gk-cfg", "result": "### Lens: code-review\\nNo findings"}}))
+""",
+                )
+                out_json = root / "summary.json"
+                with (
+                    mock.patch("registry.resolve_binary", return_value=str(fake_bin / "grok")),
+                    mock.patch(
+                        "registry.probe_local_cli",
+                        return_value={"local_config_model": "", "local_config_effort": ""},
+                    ),
+                ):
+                    rc = audit_runner.main(
+                        [
+                            "run",
+                            "--repo",
+                            str(repo),
+                            "--work-dir",
+                            str(work),
+                            "--jobs",
+                            str(jobs),
+                            "--config",
+                            str(cfg_path),
+                            "--out",
+                            str(out_json),
+                        ]
+                    )
+                self.assertEqual(rc, 0)
+                summary = json.loads(out_json.read_text(encoding="utf-8"))
+                self.assertTrue(summary["cleaned_up"])
+                self.assertTrue(summary["baseline"]["clean"])
+                item = summary["results"][0]
+                self.assertEqual(item["cli"], "grok")
+                self.assertEqual(item["model"], "grok-fast")
+                self.assertEqual(item["model_source"], "user config")
+                self.assertEqual(item["effort"], "high")
+                self.assertEqual(item["effort_source"], "user config")
+                passed_args = json.loads(grok_log.read_text(encoding="utf-8"))
+                self.assertEqual(passed_args[passed_args.index("-m") + 1], "grok-fast")
+                self.assertEqual(passed_args[passed_args.index("--reasoning-effort") + 1], "high")
+            finally:
+                if work.exists():
+                    shutil.rmtree(work, ignore_errors=True)
+
+    def test_verify_subcommand_clean_dirty_and_missing_baseline(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / "repo"
+            repo.mkdir()
+            _init_git_repo(repo)
+
+            # 1. Clean verify with --keep-workdir, then clean auto-cleanup.
+            work_clean = Path(tempfile.mkdtemp(prefix="trust-but-verify-vclean-"))
+            try:
+                rc_prep = audit_runner.main(["prepare", "--repo", str(repo), "--work-dir", str(work_clean)])
+                self.assertEqual(rc_prep, 0)
+                audit_runner._write_owner_marker(work_clean)
+                rc_keep = audit_runner.main(
+                    ["verify", "--repo", str(repo), "--work-dir", str(work_clean), "--keep-workdir"]
+                )
+                self.assertEqual(rc_keep, 0)
+                self.assertTrue(work_clean.exists())
+                rc_ok = audit_runner.main(["verify", "--repo", str(repo), "--work-dir", str(work_clean)])
+                self.assertEqual(rc_ok, 0)
+                self.assertFalse(work_clean.exists())
+            finally:
+                if work_clean.exists():
+                    shutil.rmtree(work_clean, ignore_errors=True)
+
+            # 2. Dirty repo fails closed with exit code 3 and retains work_dir.
+            work_dirty = Path(tempfile.mkdtemp(prefix="trust-but-verify-vdirty-"))
+            try:
+                audit_runner._write_owner_marker(work_dirty, repo)
+                self.assertEqual(audit_runner.main(["prepare", "--repo", str(repo), "--work-dir", str(work_dirty)]), 0)
+                (repo / "mutated.txt").write_text("oops\n", encoding="utf-8")
+                self.assertEqual(audit_runner.main(["verify", "--repo", str(repo), "--work-dir", str(work_dirty)]), 3)
+                self.assertTrue(work_dirty.exists())
+            finally:
+                shutil.rmtree(work_dirty, ignore_errors=True)
+
+            # 3. Missing baseline.json fails closed with exit code 3.
+            work_missing = Path(tempfile.mkdtemp(prefix="trust-but-verify-vmis-"))
+            try:
+                audit_runner._write_owner_marker(work_missing, repo)
+                self.assertEqual(audit_runner.main(["verify", "--repo", str(repo), "--work-dir", str(work_missing)]), 3)
+                self.assertTrue(work_missing.exists())
+            finally:
+                shutil.rmtree(work_missing, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    unittest.main()

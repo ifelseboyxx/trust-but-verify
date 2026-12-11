@@ -1,0 +1,26 @@
+name: Bug report
+description: Report a bug in trust-but-verify runner, adapters, or skill behavior.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the issue, expected behavior, and actual behavior.
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Host agent, OS, and Python version
+      placeholder: "e.g., Claude Code 2.1.x / Codex 0.176, macOS 15, Python 3.12"
+    validations:
+      required: true
+  - type: textarea
+    id: probe
+    attributes:
+      label: Redacted output of `audit_runner.py probe`
+      description: Paste non-secret probe output and relevant runner anomalies (never include API keys or private code).
+      render: json
+    validations:
+      required: true

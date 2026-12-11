@@ -1,0 +1,154 @@
+# Architecture, Safety Guardrails & Configuration
+
+[Back to README](../README.md) | English | [简体中文](architecture.zh-CN.md)
+
+Prompt-only review skills ask an LLM to remember safety flags, parse raw CLI logs, track timeouts, and verify clean git trees by hand. `trust-but-verify` splits semantic judgment from deterministic Python guardrails across three layers and adapts cleanly from single-agent use to parallel multi-CLI verification.
+
+## Two Execution Modes: Single-Agent to Multi-Agent
+
+| Execution mode | When it runs | How it executes | What it covers |
+| :--- | :--- | :--- | :--- |
+| **Local Mode** (`local-subagent` or `local-inline`) | You only have your Host agent (for example, Codex-only or Claude Code-only), or you ask for a local review | Runs directly as a read-only review skill inside your Host agent (prefers a fresh read-only native subagent for Cold-review separation, otherwise inline read-only), gated by `audit_runner.py prepare` and `verify` | All 16 Lenses, live upstream skill composition, pre/post SHA-256 Zero-write baseline, local `path:line` evidence, and honest `local-*` Provenance |
+| **Multi-Agent Verify** (`cross-agent`) | One or more non-self Reviewer CLIs are installed or named explicitly | Dispatches external tool-using Reviewer CLIs in parallel read-only Cold review via `audit_runner.py run`, then runs full Host-grounding locally | Everything above plus cross-model anti-same-source independence, multi-CLI `Consensus` / `Unique (<cli>)` convergence, `Refuted claims` archival, and same-session `Follow-up` |
+
+Single-agent users never get forced into spawning nested copies of their own CLI. Multi-agent verification activates only when you want cross-model checks and have another CLI installed.
+
+## Three-Layer Split
+
+1. **Layer 1: Skill Control Plane (`SKILL.md` + 6 `references/*.md`, run by the Host agent)**
+   The Host agent owns semantic judgment. It infers review scope, picks Local vs Multi-Agent mode, routes across 16 Lenses, reads locally installed upstream skills live, and writes scoped Briefs. After execution, it verifies claims against local source and writes the final report in your **Output language**.
+2. **Layer 2: Deterministic Python Runner (`scripts/*.py`, pure Python 3.9+ stdlib)**
+   Thirteen focused modules (`<= 500` lines each) own every repeatable guardrail. `probe` inspects installed CLIs and local configs read-only; `prepare` writes filtered `diff.patch` and captures the pre-run SHA-256 snapshot bound to `<repo_root>`; `run` handles parallel external dispatch, per-CLI isolation, secret stripping, bounded stream parsing, `opencode` plugin-model passthrough, and fail-closed post-run SHA-256 checks; `verify` runs the same post-run SHA-256 gate and cleanup for Local Mode; `cleanup` deletes owner-marked temp folders safely.
+3. **Layer 3: Review Execution Plane (Local Mode or 7 External Reviewer CLIs)**
+   In Local Mode, your Host agent (or its fresh read-only subagent) inspects `diff.patch` and `<repo_root>` read-only. In Multi-Agent Mode, external CLIs execute each Batch in parallel against `<repo_root>`, reading surrounding callers, configs, and `git log` to emit structured `### Lens: <id>` evidence anchored to `path:line` or `commit <sha>`.
+
+## Six-Step Lifecycle
+
+1. **Lock inputs**: Infer scope via a 4-tier rule (explicit target -> targets just discussed/edited -> uncommitted working tree -> branch diff), lock **Output language**, and choose **Execution mode** (direct Local Mode when no other CLI is installed or requested; direct Multi-Agent dispatch when Reviewers are named; single confirmation otherwise).
+2. **Route Lenses & compose skills**: Auto-route by scenario or honor named Lenses, load only the matching `references/lenses-*.md` file(s), resolve installed local upstream skills live, and batch within each Reviewer's `Lens budget` (1–4 standard; 1–2 for a **Slow reviewer**).
+3. **Prepare isolated workspace**: Run `audit_runner.py prepare` to create `$TMPDIR/trust-but-verify-*` with an ownership marker, filtered `diff.patch`, pre-run `baseline.json`, Briefs, and (in Multi-Agent Mode) `jobs.json`.
+4. **Execute & gate zero writes**: Emit a concise dispatch line, then run `audit_runner.py run` (Multi-Agent Mode) or execute locally and close with `audit_runner.py verify` (Local Mode). Any mutation or baseline error halts on exit code `3` (`DIRTY`).
+5. **Ground & converge**: Check `P0`/`P1` and core claims against local source, merge multi-Reviewer duplicates into `Consensus` / `Unique (<cli>)`, and archive disproved claims under `Refuted claims`.
+6. **Report & handoff**: Output the grounded report in **Output language** (preserving fixed English machine tokens and honest `Execution mode` Provenance) and leave `<repo_root>` read-only unless your triggering message explicitly authorized fixes after reporting.
+
+## Four Safety & Trust Guardrails
+
+Asking an AI agent to review a live repository introduces four failure modes: mutating files during review, repeating the author's blind spots, hallucinating bugs that contradict the code, or silently dropping Lenses and swapping models. `trust-but-verify` handles each risk in sequence and prints the resulting proof in every report.
+
+![How trust-but-verify keeps reviews safe and trustworthy](../assets/verification-layers.svg)
+
+### 01. Workspace Integrity (`Zero-write baseline`)
+
+Before and after every review (`prepare` + `run` in Multi-Agent Mode, or `prepare` + `verify` in Local Mode), `audit_runner.py` hashes Git `HEAD`, `git status --porcelain -uall`, staged and unstaged diffs, `git show-ref` (all branches and tags), direct disk bytes and mode bits of every tracked and untracked file, and non-ignored empty directories (or a directory walk covering files, modes, symlinks, and empty directories outside Git). In Multi-Agent Mode, each official Reviewer also receives per-CLI read-only flags, stages temp briefs strictly under `$TMPDIR/trust-but-verify-*`, and runs with unrelated cloud/deploy, dangerous `GIT_*`, and peer-vendor tokens stripped from its environment.
+
+Any post-run hash change or baseline capture failure halts immediately with exit code `3` (`DIRTY`) and stops before reporting.
+
+**Explicit boundary**: The SHA-256 baseline excludes `.gitignore`d directories in Git repos, non-Git cache exclusions (`.git`, `node_modules`, `.venv`, `venv`, `.pytest_cache`, and `.DS_Store`), `.git/` internals outside refs (hooks, local config), external symlink targets, files outside `<repo_root>`, and outbound network calls made by a Reviewer CLI. Experimental `mcode` checks writes post-run only and cannot block writes upfront. See [SECURITY.md](../SECURITY.md).
+
+### 02. Perspective Isolation (`Cold review` & Consensus)
+
+- **In Local Mode**: When your Host supports isolated read-only subagents (`local-subagent`), reviews run in a fresh context separated from the editing chat; when running `local-inline`, Provenance states single-model inline scope honestly.
+- **In Multi-Agent Verify**: Anti-same-source routing recommends a different CLI family first (Claude Code -> `codex`; Codex -> `claude`, fallback `agy`). Each round starts a fresh **Cold review** session (round 2+ injects only concise `Prior Decisions / Wontfix`). With two or more Reviewers, duplicate root causes merge into **`Consensus`** while single-CLI findings stay **`Unique (<cli>)`**, with optional same-session **`Follow-up`** on an unchanged repo.
+
+### 03. Claim Accuracy (`Host-grounding`)
+
+Before emitting the final report, the **Host agent** checks local `path:line`, symbols, and read-only command output for every `P0`, `P1`, and core logic, security, or architecture claim:
+
+- Verified findings receive **`Host-Verified`**.
+- Unchecked `P2` items stay honestly labeled **`External-Unverified`**.
+- Disproved claims move into a dedicated **`Refuted claims`** table with exact one-line counter-evidence, keeping the Reviewer's original quote verbatim when it replied in another language.
+
+### 04. Execution Provenance
+
+Every report opens with `Execution mode` (`cross-agent`, `local-subagent`, or `local-inline`) plus parsed CLI version, `session_id`, `model`, `effort`, duration, steps/tool counts, and token usage. Model and effort follow a five-level source chain (`parsed > explicit > user config > local config > CLI default`) so missing values are never fabricated. Timeouts (`timeout_partial`), retries, salvage rounds, dropped Lenses (`missing_lenses`), and offline fallbacks (`Lens Fallback`) appear right beneath Provenance.
+
+## Repository Layout & Progressive Disclosure
+
+The installed distribution lives entirely inside `skills/trust-but-verify/` and carries zero tests, zero Node files, and zero third-party packages. `SKILL.md` stays compact (~12 KB) by disclosing adapter contracts, templates, and Lens criteria behind branch-specific pointers under `references/`:
+
+```text
+trust-but-verify/
+├── .claude-plugin/               # Claude Code plugin & marketplace manifests (single version source)
+├── docs/                         # Progressive deep-dive guides (lenses & architecture, EN + ZH)
+├── skills/trust-but-verify/      # Installed skill distribution (strict whitelist enforced by tests)
+│   ├── SKILL.md                  # 6-step Host agent control plane
+│   ├── agents/openai.yaml        # Codex UI metadata & manual-invocation policy
+│   ├── references/               # Loaded on demand per branch/lens
+│   │   ├── cli-adapters.md       # 7 Reviewer capabilities, depth mapping, config, jobs.json schema
+│   │   ├── report-format.md      # Cold review Brief, Follow-up Brief, Final Report schema
+│   │   ├── lenses-upstream.md    # Core Engineering (4 lenses: live local skills + offline baselines)
+│   │   ├── lenses-critique.md    # Critical Thinking (7 lenses)
+│   │   ├── lenses-audit.md       # Engineering Governance & Retro (3 lenses)
+│   │   └── lenses-product.md     # Product Experience (2 lenses: ux-friction, motion)
+│   └── scripts/                  # Pure Python 3.9+ stdlib runner (13 modules, each <= 500 lines)
+│       ├── audit_runner.py       # CLI entrypoint: probe / prepare / run / verify / cleanup
+│       ├── safe_io.py            # dir_fd-anchored atomic file I/O and repo-boundary path guards
+│       ├── session_store.py      # Repo-outside workdirs, strict baseline binding & race-free cleanup
+│       ├── baseline_gate.py      # SHA-256 Git/non-Git workspace snapshots (tracked, untracked, empty dirs)
+│       ├── workspace.py          # Filtered diff.patch (incl. 0-commit HEAD) and hardened git commands
+│       ├── registry.py           # 7 CLI profiles, depth/effort clamping, read-only local probe
+│       ├── user_config.py        # Atomic ~/.config/trust-but-verify/config.json loader
+│       ├── process_exec.py       # Bounded subprocess capture/streaming, killpg, token scrubbing
+│       ├── stream_filters.py     # Per-CLI JSONL stream line strippers for bounded log capture
+│       ├── parsers.py            # Per-CLI stdout/stderr/JSONL stream & Provenance parsers
+│       ├── adapters.py           # Job parser, unified DISPATCH + codex / claude adapters
+│       ├── opencode_adapter.py   # opencode --pure + models --verbose passthrough + 180s salvage
+│       └── cli_adapters_extra.py # agy / kimi / mcode / grok adapters
+├── scripts/release_tool.py       # Tag/version check and CHANGELOG release-note extractor
+└── tests/                        # Repo-root unittest suite (excluded from installed skill dir)
+```
+
+### Key Design Choices
+
+- **Zero hardcoded models**: Models rotate faster than skills get updated. Leaving `model` unset lets each CLI use the model you already configured locally, while `Review depth` (`light` / `standard` / `deep`) adjusts reasoning effort only.
+- **No `tests/` inside `skills/trust-but-verify/`**: Users install `skills/trust-but-verify/` directly into their environments. Keeping tests in the repo root prevents test fixtures from bloating skill installs or polluting reviewed workspaces.
+- **Generic `opencode --pure` plugin support**: Passing `--pure` disables local plugins and MCPs for safety, which would otherwise hide plugin-injected provider models. The adapter queries `opencode models <provider> --verbose` ahead of time and forwards the resolved model metadata and supported `variants` via `OPENCODE_CONFIG_CONTENT`.
+
+## Supported Hosts
+
+| Host agent | v0.1 Support tier | Install & invocation | Notes |
+| :--- | :--- | :--- | :--- |
+| **Claude Code** | Committed & tested | `npx skills add` (`/trust-but-verify`) or native plugin (`/trust-but-verify:trust-but-verify`) | Works single-agent in Local Mode; anti-same-source recommends `codex` first when installed |
+| **Codex** | Committed & tested | `npx skills add` (`$trust-but-verify`) | Works single-agent in Local Mode with zero CLI escalation; when running Multi-Agent Verify (`audit_runner.py run`), anti-same-source recommends `claude` first (fallback `agy`) and default `workspace-write` sandbox requests escalation |
+| `agy`, `opencode`, Gemini CLI, Cursor/Grok Build, other SKILL.md + shell agents | Documented, best-effort (untested) | `npx skills add -a <agent>` | Works in Local Mode or Multi-Agent Mode; Gemini CLI ignores `disable-model-invocation` and may auto-trigger |
+| `claude.ai` web/desktop upload, Skills API | Not supported | — | No local shell or repository workspace for `audit_runner.py` SHA-256 verification |
+
+## External Reviewer CLIs (Optional Multi-Agent Upgrade)
+
+| Reviewer (alias) | Tier | Read-only mechanism | Lens budget |
+| :--- | :--- | :--- | :---: |
+| `codex` | Official | Native `--sandbox read-only` (fails closed on nested sandbox block; bypass outer sandbox first, or opt in explicitly via job / user config) | 1–4 |
+| `claude` | Official | `--tools "Read,Grep,Glob"` + `--permission-mode plan` + `--strict-mcp-config` | 1–4 |
+| `opencode` | Official | `--pure --agent plan`, denies write/bash/MCP, isolates attachments, passes plugin-registered model metadata via `opencode models --verbose` | 1–4 |
+| `agy` | Official | `--mode plan --disable-slash-commands`, denies write/web/subagents/`mcp(*)`, read-only command regex | 1–4 |
+| `grok` | Official | `--permission-mode plan --disable-web-search --no-subagents --no-memory --disallowed-tools` | 1–4 |
+| `kimi` | Official (**Slow reviewer**) | Cold-review `--agent-file` disabling write/shell/web/subagent tools (`-S` Follow-up inherits the session profile because Kimi CLI forbids combining `--agent-file` and `-S`) | 1–2 |
+| `mcode` (`minimax`) | Experimental | Prompt guard + post-run SHA-256 Zero-write baseline only (cannot block writes upfront) | 1–4 |
+
+## Optional Local Config
+
+Everything works with zero configuration. To customize personal Multi-Agent review defaults (such as keeping interactive Codex on `medium` while running reviews on `high`, defining short model aliases, or capping slow router models to 2 Lenses), create `~/.config/trust-but-verify/config.json`. Keep API keys out of this file:
+
+```json
+{
+  "reviewers": {
+    "codex": { "effort": "high" }
+  },
+  "aliases": {
+    "fast-oc": "opencode:provider/model-id"
+  },
+  "slow_model_patterns": ["*/slow-tier/*"],
+  "host_preferred_reviewer": {
+    "codex": "agy"
+  },
+  "default_output_language": "en"
+}
+```
+
+## Development & Verification
+
+CI runs the Python 3.9–3.14 test matrix on Linux and macOS, Ruff lint and format checks, skill structure and bilingual docs/SVG parity tests, and `claude plugin validate .`. Those checks test the Python runner and mock adapters rather than live third-party CLIs on your machine.
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v
+```

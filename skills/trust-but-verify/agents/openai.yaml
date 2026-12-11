@@ -1,0 +1,6 @@
+interface:
+  display_name: Trust But Verify
+  short_description: Read-only 16-lens code review skill with SHA-256 zero-write verification; works single-agent out of the box and upgrades to multi-CLI verification.
+  default_prompt: Use $trust-but-verify to run a strictly read-only multi-lens review of the current changes (locally in single-agent mode or via external Reviewer CLIs when available), verify the SHA-256 Zero-write baseline, and ground every finding against local source.
+policy:
+  allow_implicit_invocation: false

@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 620" width="1240" height="620">
+  <defs>
+    <pattern id="dotGrid" width="18" height="18" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.15" fill="#d9e0ea"/>
+    </pattern>
+    <style>
+      text { font-family: 'Helvetica Neue', Helvetica, Arial, 'Hiragino Sans GB', 'PingFang SC', 'Noto Sans CJK SC', sans-serif; }
+      .top-title { font-family: 'SF Mono', 'JetBrains Mono', Menlo, Monaco, Consolas, 'Liberation Mono', monospace; font-size: 16px; font-weight: 700; fill: #0f172a; }
+      .top-sub { font-family: 'Helvetica Neue', Helvetica, Arial, 'Hiragino Sans GB', 'PingFang SC', 'Noto Sans CJK SC', sans-serif; font-size: 12.5px; font-weight: 400; fill: #64748b; }
+      .grp-name { font-family: 'Helvetica Neue', Helvetica, Arial, 'Hiragino Sans GB W6', 'PingFang SC', 'Noto Sans CJK SC', sans-serif; font-size: 12.5px; font-weight: 700; fill: #0f172a; }
+      .grp-tag { font-family: 'Helvetica Neue', Helvetica, Arial, 'Hiragino Sans GB', 'PingFang SC', 'Noto Sans CJK SC', sans-serif; font-size: 11px; font-weight: 400; fill: #6366f1; }
+      .grp-tag-muted { font-family: 'Helvetica Neue', Helvetica, Arial, 'Hiragino Sans GB', 'PingFang SC', 'Noto Sans CJK SC', sans-serif; font-size: 11px; font-weight: 400; fill: #64748b; }
+      .lens-slug { font-family: 'SF Mono', 'JetBrains Mono', Menlo, Monaco, Consolas, 'Liberation Mono', monospace; font-size: 12px; font-weight: 700; fill: #1e293b; }
+      .lens-desc { font-family: 'Helvetica Neue', Helvetica, Arial, 'Hiragino Sans GB', 'PingFang SC', 'Noto Sans CJK SC', sans-serif; font-size: 11px; font-weight: 400; fill: #64748b; }
+      .foot { font-family: 'Helvetica Neue', Helvetica, Arial, 'Hiragino Sans GB', 'PingFang SC', 'Noto Sans CJK SC', sans-serif; font-size: 11px; font-weight: 400; fill: #64748b; }
+    </style>
+  </defs>
+  <rect width="1240" height="620" rx="12" fill="#fafbfc"/>
+  <rect width="1240" height="620" rx="12" fill="url(#dotGrid)"/>
+  <text x="36" y="42" class="top-title">trust-but-verify</text>
+  <text x="206" y="42" class="top-sub">What it verifies: 4 categories × 16 named review lenses (auto-routed by scenario or named explicitly)</text>
+  <line x1="36" y1="56" x2="1204" y2="56" stroke="#e6ebf2" stroke-width="1"/>
+  <rect x="36" y="74" width="1168" height="144" rx="13" fill="#f5f3ff" stroke="#5b46f6" stroke-width="1.5"/>
+  <circle cx="56" cy="96" r="3.6" fill="#5b46f6"/>
+  <text x="68" y="100" class="grp-name">Core Engineering · 4</text>
+  <text x="1186" y="99.5" text-anchor="end" class="grp-tag">+ Live local upstream skills (7 standard lookup paths, offline baseline fallback)</text>
+  <line x1="52" y1="112" x2="1188" y2="112" stroke="#e2dcfe" stroke-width="1"/>
+  <rect x="52" y="124" width="272" height="78" rx="9" fill="#ffffff" stroke="#d8d2fb" stroke-width="1.2"/>
+  <circle cx="68" cy="144" r="3" fill="#5b46f6"/>
+  <text x="78" y="148" class="lens-slug">code-review</text>
+  <text x="68" y="170" class="lens-desc">Logic bugs, edge cases &amp; code quality</text>
+  <text x="68" y="188" class="lens-desc">Split into independent Standards &amp; Spec axes</text>
+  <rect x="340" y="124" width="272" height="78" rx="9" fill="#ffffff" stroke="#d8d2fb" stroke-width="1.2"/>
+  <circle cx="356" cy="144" r="3" fill="#5b46f6"/>
+  <text x="366" y="148" class="lens-slug">security</text>
+  <text x="356" y="170" class="lens-desc">Auth, input validation &amp; sensitive data</text>
+  <text x="356" y="188" class="lens-desc">Trust boundaries, STRIDE &amp; hardening checks</text>
+  <rect x="628" y="124" width="272" height="78" rx="9" fill="#ffffff" stroke="#d8d2fb" stroke-width="1.2"/>
+  <circle cx="644" cy="144" r="3" fill="#5b46f6"/>
+  <text x="654" y="148" class="lens-slug">web-ui</text>
+  <text x="644" y="170" class="lens-desc">UI craft &amp; semantic HTML structure</text>
+  <text x="644" y="188" class="lens-desc">Accessibility, focus, forms &amp; layout rules</text>
+  <rect x="916" y="124" width="272" height="78" rx="9" fill="#ffffff" stroke="#d8d2fb" stroke-width="1.2"/>
+  <circle cx="932" cy="144" r="3" fill="#5b46f6"/>
+  <text x="942" y="148" class="lens-slug">architecture</text>
+  <text x="932" y="170" class="lens-desc">Module boundaries &amp; dependency flow</text>
+  <text x="932" y="188" class="lens-desc">Deep modules &amp; seams vs GLOSSARY / ADRs</text>
+  <rect x="36" y="234" width="1168" height="196" rx="13" fill="#ffffff" stroke="#d8dee9" stroke-width="1.2"/>
+  <circle cx="56" cy="256" r="3.6" fill="#7c3aed"/>
+  <text x="68" y="260" class="grp-name">Critical Thinking · 7</text>
+  <text x="1186" y="259.5" text-anchor="end" class="grp-tag-muted">Challenge assumptions, trace ripples &amp; red-team failure modes</text>
+  <line x1="52" y1="272" x2="1188" y2="272" stroke="#eef2f6" stroke-width="1"/>
+  <rect x="52" y="284" width="272" height="58" rx="9" fill="#fafbfc" stroke="#e2e8f0" stroke-width="1.1"/>
+  <circle cx="68" cy="305" r="2.8" fill="#7c3aed"/>
+  <text x="78" y="309" class="lens-slug">first-principles</text>
+  <text x="68" y="329" class="lens-desc">Root cause vs band-aid workarounds</text>
+  <rect x="340" y="284" width="272" height="58" rx="9" fill="#fafbfc" stroke="#e2e8f0" stroke-width="1.1"/>
+  <circle cx="356" cy="305" r="2.8" fill="#7c3aed"/>
+  <text x="366" y="309" class="lens-slug">alternatives</text>
+  <text x="356" y="329" class="lens-desc">Surface assumptions &amp; compare 3 paths</text>
+  <rect x="628" y="284" width="272" height="58" rx="9" fill="#fafbfc" stroke="#e2e8f0" stroke-width="1.1"/>
+  <circle cx="644" cy="305" r="2.8" fill="#7c3aed"/>
+  <text x="654" y="309" class="lens-slug">reframe</text>
+  <text x="644" y="329" class="lens-desc">Test problem framing &amp; goal drift</text>
+  <rect x="916" y="284" width="272" height="58" rx="9" fill="#fafbfc" stroke="#e2e8f0" stroke-width="1.1"/>
+  <circle cx="932" cy="305" r="2.8" fill="#7c3aed"/>
+  <text x="942" y="309" class="lens-slug">ripple</text>
+  <text x="932" y="329" class="lens-desc">Trace cross-module 2nd/3rd-order impact</text>
+  <rect x="196" y="356" width="272" height="58" rx="9" fill="#fafbfc" stroke="#e2e8f0" stroke-width="1.1"/>
+  <circle cx="212" cy="377" r="2.8" fill="#7c3aed"/>
+  <text x="222" y="381" class="lens-slug">cross-domain</text>
+  <text x="212" y="401" class="lens-desc">Borrow proven patterns across fields</text>
+  <rect x="484" y="356" width="272" height="58" rx="9" fill="#fafbfc" stroke="#e2e8f0" stroke-width="1.1"/>
+  <circle cx="500" cy="377" r="2.8" fill="#7c3aed"/>
+  <text x="510" y="381" class="lens-slug">adversarial</text>
+  <text x="500" y="401" class="lens-desc">Red-team counter-examples &amp; races</text>
+  <rect x="772" y="356" width="272" height="58" rx="9" fill="#fafbfc" stroke="#e2e8f0" stroke-width="1.1"/>
+  <circle cx="788" cy="377" r="2.8" fill="#7c3aed"/>
+  <text x="798" y="381" class="lens-slug">cognitive</text>
+  <text x="788" y="401" class="lens-desc">Stranger-onboard complexity &amp; load</text>
+  <rect x="36" y="446" width="706" height="122" rx="13" fill="#ffffff" stroke="#d8dee9" stroke-width="1.2"/>
+  <circle cx="56" cy="468" r="3.6" fill="#64748b"/>
+  <text x="68" y="472" class="grp-name">Governance &amp; Retro · 3</text>
+  <text x="726" y="471.5" text-anchor="end" class="grp-tag-muted">History, delivery &amp; rework guards</text>
+  <line x1="52" y1="484" x2="726" y2="484" stroke="#eef2f6" stroke-width="1"/>
+  <rect x="52" y="496" width="216" height="56" rx="9" fill="#fafbfc" stroke="#e2e8f0" stroke-width="1.1"/>
+  <circle cx="66" cy="516" r="2.8" fill="#64748b"/>
+  <text x="76" y="520" class="lens-slug">archaeology</text>
+  <text x="66" y="540" class="lens-desc">Git history &amp; safe legacy cleanup</text>
+  <rect x="280" y="496" width="216" height="56" rx="9" fill="#fafbfc" stroke="#e2e8f0" stroke-width="1.1"/>
+  <circle cx="294" cy="516" r="2.8" fill="#64748b"/>
+  <text x="304" y="520" class="lens-slug">pr-velocity</text>
+  <text x="294" y="540" class="lens-desc">PR throughput &amp; review bottlenecks</text>
+  <rect x="508" y="496" width="216" height="56" rx="9" fill="#fafbfc" stroke="#e2e8f0" stroke-width="1.1"/>
+  <circle cx="522" cy="516" r="2.8" fill="#64748b"/>
+  <text x="532" y="520" class="lens-slug">rework-retro</text>
+  <text x="522" y="540" class="lens-desc">Rework clusters &amp; systemic guards</text>
+  <rect x="758" y="446" width="446" height="122" rx="13" fill="#ffffff" stroke="#d8dee9" stroke-width="1.2"/>
+  <circle cx="778" cy="468" r="3.6" fill="#10b981"/>
+  <text x="790" y="472" class="grp-name">Product Experience · 2</text>
+  <text x="1186" y="471.5" text-anchor="end" class="grp-tag-muted">Friction &amp; feedback cues</text>
+  <line x1="774" y1="484" x2="1188" y2="484" stroke="#eef2f6" stroke-width="1"/>
+  <rect x="774" y="496" width="200" height="56" rx="9" fill="#fafbfc" stroke="#e2e8f0" stroke-width="1.1"/>
+  <circle cx="788" cy="516" r="2.8" fill="#10b981"/>
+  <text x="798" y="520" class="lens-slug">ux-friction</text>
+  <text x="788" y="540" class="lens-desc">UX friction, prompts &amp; step cost</text>
+  <rect x="986" y="496" width="200" height="56" rx="9" fill="#fafbfc" stroke="#e2e8f0" stroke-width="1.1"/>
+  <circle cx="1000" cy="516" r="2.8" fill="#10b981"/>
+  <text x="1010" y="520" class="lens-slug">motion</text>
+  <text x="1000" y="540" class="lens-desc">Transitions, cues &amp; reduced-motion</text>
+  <text x="36" y="596" class="foot">Auto-routing: code diff -&gt; code-review + ripple (+ security) · design/RFC -&gt; reframe + adversarial + ripple · frontend -&gt; web-ui + ux-friction (+ motion)</text>
+</svg>

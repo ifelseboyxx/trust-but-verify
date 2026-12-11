@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 520" width="1280" height="520">
+  <defs>
+    <pattern id="dotGrid" width="18" height="18" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.15" fill="#d9e0ea"/>
+    </pattern>
+    <marker id="openChevron" markerWidth="10" markerHeight="10" refX="7.5" refY="5" orient="auto">
+      <path d="M 1.5,1.5 L 7.5,5 L 1.5,8.5" fill="none" stroke="#6c5ce7" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <style>
+      text { font-family: 'Helvetica Neue', Helvetica, Arial, 'Hiragino Sans GB', 'PingFang SC', 'Noto Sans CJK SC', sans-serif; }
+      .top-title { font-family: 'SF Mono', 'JetBrains Mono', Menlo, Monaco, Consolas, 'Liberation Mono', monospace; font-size: 16px; font-weight: 700; fill: #0f172a; }
+      .top-sub { font-family: 'Helvetica Neue', Helvetica, Arial, 'Hiragino Sans GB', 'PingFang SC', 'Noto Sans CJK SC', sans-serif; font-size: 12.5px; font-weight: 400; fill: #64748b; }
+      .g-num { font-family: 'SF Mono', 'JetBrains Mono', Menlo, Monaco, Consolas, 'Liberation Mono', monospace; font-size: 10.5px; font-weight: 700; letter-spacing: 0.8px; }
+      .g-risk { font-family: 'Helvetica Neue', Helvetica, Arial, 'Hiragino Sans GB', 'PingFang SC', 'Noto Sans CJK SC', sans-serif; font-size: 10.5px; font-weight: 500; }
+      .g-title { font-family: 'Helvetica Neue', Helvetica, Arial, 'Hiragino Sans GB W6', 'PingFang SC', 'Noto Sans CJK SC', sans-serif; font-size: 15px; font-weight: 700; fill: #0f172a; }
+      .g-sub { font-family: 'SF Mono', 'JetBrains Mono', Menlo, Monaco, Consolas, 'Liberation Mono', monospace; font-size: 10.5px; font-weight: 400; fill: #64748b; }
+      .g-item { font-family: 'Helvetica Neue', Helvetica, Arial, 'Hiragino Sans GB', 'PingFang SC', 'Noto Sans CJK SC', sans-serif; font-size: 11.5px; font-weight: 400; fill: #334155; }
+      .g-foot { font-family: 'Helvetica Neue', Helvetica, Arial, 'Hiragino Sans GB', 'PingFang SC', 'Noto Sans CJK SC', sans-serif; font-size: 10.5px; font-weight: 500; fill: #475569; }
+      .bar-text { font-family: 'Helvetica Neue', Helvetica, Arial, 'Hiragino Sans GB W6', 'PingFang SC', 'Noto Sans CJK SC', sans-serif; font-size: 11.5px; font-weight: 700; fill: #334155; }
+    </style>
+  </defs>
+  <rect width="1280" height="520" rx="12" fill="#fafbfc"/>
+  <rect width="1280" height="520" rx="12" fill="url(#dotGrid)"/>
+  <text x="36" y="42" class="top-title">trust-but-verify</text>
+  <text x="206" y="42" class="top-sub">Four sequential safety &amp; trust guardrails blocking mutations, blind spots, hallucinations &amp; silent skips</text>
+  <line x1="36" y1="56" x2="1244" y2="56" stroke="#e6ebf2" stroke-width="1"/>
+  <line x1="312" y1="250.0" x2="346" y2="250.0" stroke="#9b8afb" stroke-width="1.5" marker-end="url(#openChevron)"/>
+  <circle cx="312" cy="250.0" r="3" fill="#5b46f6"/>
+  <line x1="624" y1="250.0" x2="658" y2="250.0" stroke="#9b8afb" stroke-width="1.5" marker-end="url(#openChevron)"/>
+  <circle cx="624" cy="250.0" r="3" fill="#5b46f6"/>
+  <line x1="936" y1="250.0" x2="970" y2="250.0" stroke="#9b8afb" stroke-width="1.5" marker-end="url(#openChevron)"/>
+  <circle cx="936" cy="250.0" r="3" fill="#5b46f6"/>
+  <rect x="36" y="82" width="276" height="336" rx="13" fill="#f5f3ff" stroke="#5b46f6" stroke-width="1.5"/>
+  <text x="54" y="110" class="g-num" fill="#5b46f6">GUARD 01</text>
+  <text x="294" y="110" text-anchor="end" class="g-risk" fill="#5b46f6">Zero mutations</text>
+  <text x="54" y="138" class="g-title">Zero-Write Gate</text>
+  <text x="54" y="158" class="g-sub">Zero-write baseline</text>
+  <line x1="54" y1="174" x2="294" y2="174" stroke="#ddd6fe" stroke-width="1"/>
+  <circle cx="58" cy="196" r="2.6" fill="#5b46f6"/>
+  <text x="68" y="200" class="g-item">prepare hashes pre-run SHA-256</text>
+  <text x="68" y="216" class="g-item">bound strictly to &lt;repo_root&gt;</text>
+  <circle cx="58" cy="242" r="2.6" fill="#5b46f6"/>
+  <text x="68" y="246" class="g-item">Covers HEAD, status, staged &amp;</text>
+  <text x="68" y="262" class="g-item">unstaged diffs, refs, untracked</text>
+  <circle cx="58" cy="288" r="2.6" fill="#5b46f6"/>
+  <text x="68" y="292" class="g-item">Temp artifacts stay in $TMPDIR;</text>
+  <text x="68" y="308" class="g-item">all AWS_* &amp; deploy keys stripped</text>
+  <circle cx="58" cy="334" r="2.6" fill="#5b46f6"/>
+  <text x="68" y="338" class="g-item">run / verify halts exit 3 on DIRTY</text>
+  <rect x="52" y="376" width="244" height="28" rx="7" fill="#ffffff" stroke="#ddd6fe" stroke-width="1" stroke-dasharray="4 3"/>
+  <circle cx="64" cy="390" r="3" fill="none" stroke="#5b46f6" stroke-width="1.5"/>
+  <text x="74" y="394" class="g-foot">Upfront sandboxes + post-run SHA-256</text>
+  <rect x="348" y="82" width="276" height="336" rx="13" fill="#ffffff" stroke="#d8dee9" stroke-width="1.2"/>
+  <text x="366" y="110" class="g-num" fill="#5b46f6">GUARD 02</text>
+  <text x="606" y="110" text-anchor="end" class="g-risk" fill="#5b46f6">Fresh eyes</text>
+  <text x="366" y="138" class="g-title">Cold Review</text>
+  <text x="366" y="158" class="g-sub">Perspective isolation</text>
+  <line x1="366" y1="174" x2="606" y2="174" stroke="#eef2f6" stroke-width="1"/>
+  <circle cx="370" cy="196" r="2.6" fill="#5b46f6"/>
+  <text x="380" y="200" class="g-item">Local Mode prefers fresh native</text>
+  <text x="380" y="216" class="g-item">read-only subagent separation</text>
+  <circle cx="370" cy="242" r="2.6" fill="#5b46f6"/>
+  <text x="380" y="246" class="g-item">Multi-Agent recommends cross-</text>
+  <text x="380" y="262" class="g-item">family external CLIs first</text>
+  <circle cx="370" cy="288" r="2.6" fill="#5b46f6"/>
+  <text x="380" y="292" class="g-item">Fresh session per round; round</text>
+  <text x="380" y="308" class="g-item">2+ injects concise decisions only</text>
+  <circle cx="370" cy="334" r="2.6" fill="#5b46f6"/>
+  <text x="380" y="338" class="g-item">Merges Consensus / Unique (&lt;cli&gt;)</text>
+  <rect x="364" y="376" width="244" height="28" rx="7" fill="#ffffff" stroke="#eef2f6" stroke-width="1" stroke-dasharray="4 3"/>
+  <circle cx="376" cy="390" r="3" fill="none" stroke="#5b46f6" stroke-width="1.5"/>
+  <text x="386" y="394" class="g-foot">Keeps Session ID for Follow-up</text>
+  <rect x="660" y="82" width="276" height="336" rx="13" fill="#ffffff" stroke="#d8dee9" stroke-width="1.2"/>
+  <text x="678" y="110" class="g-num" fill="#5b46f6">GUARD 03</text>
+  <text x="918" y="110" text-anchor="end" class="g-risk" fill="#5b46f6">No hallucinations</text>
+  <text x="678" y="138" class="g-title">Host-Grounding</text>
+  <text x="678" y="158" class="g-sub">Local source check</text>
+  <line x1="678" y1="174" x2="918" y2="174" stroke="#eef2f6" stroke-width="1"/>
+  <circle cx="682" cy="196" r="2.6" fill="#5b46f6"/>
+  <text x="692" y="200" class="g-item">Host verifies every P0, P1, and</text>
+  <text x="692" y="216" class="g-item">core logic / security claim</text>
+  <circle cx="682" cy="242" r="2.6" fill="#5b46f6"/>
+  <text x="692" y="246" class="g-item">Anchors every finding to exact</text>
+  <text x="692" y="262" class="g-item">local path:line or commit SHA</text>
+  <circle cx="682" cy="288" r="2.6" fill="#5b46f6"/>
+  <text x="692" y="292" class="g-item">Stamps Host-Verified or honest</text>
+  <text x="692" y="308" class="g-item">External-Unverified on P2s</text>
+  <circle cx="682" cy="334" r="2.6" fill="#5b46f6"/>
+  <text x="692" y="338" class="g-item">Logs Refuted claims + evidence</text>
+  <rect x="676" y="376" width="244" height="28" rx="7" fill="#ffffff" stroke="#eef2f6" stroke-width="1" stroke-dasharray="4 3"/>
+  <circle cx="688" cy="390" r="3" fill="none" stroke="#5b46f6" stroke-width="1.5"/>
+  <text x="698" y="394" class="g-foot">Untrusted until verified locally</text>
+  <rect x="972" y="82" width="276" height="336" rx="13" fill="#f2fdf7" stroke="#10b981" stroke-width="1.5"/>
+  <text x="990" y="110" class="g-num" fill="#059669">GUARD 04</text>
+  <text x="1230" y="110" text-anchor="end" class="g-risk" fill="#059669">No silent skips</text>
+  <text x="990" y="138" class="g-title">Full Provenance</text>
+  <text x="990" y="158" class="g-sub">Execution audit trail</text>
+  <line x1="990" y1="174" x2="1230" y2="174" stroke="#bbf7d0" stroke-width="1"/>
+  <circle cx="994" cy="196" r="2.6" fill="#059669"/>
+  <text x="1004" y="200" class="g-item">Records exact Execution mode:</text>
+  <text x="1004" y="216" class="g-item">cross-agent or local-*</text>
+  <circle cx="994" cy="242" r="2.6" fill="#059669"/>
+  <text x="1004" y="246" class="g-item">5-tier source chain for model &amp;</text>
+  <text x="1004" y="262" class="g-item">effort; zero hardcoded guesses</text>
+  <circle cx="994" cy="288" r="2.6" fill="#059669"/>
+  <text x="1004" y="292" class="g-item">Parses CLI version, duration,</text>
+  <text x="1004" y="308" class="g-item">steps, tool calls &amp; token usage</text>
+  <circle cx="994" cy="334" r="2.6" fill="#059669"/>
+  <text x="1004" y="338" class="g-item">Flags timeouts &amp; missing_lenses</text>
+  <rect x="988" y="376" width="244" height="28" rx="7" fill="#ffffff" stroke="#bbf7d0" stroke-width="1" stroke-dasharray="4 3"/>
+  <circle cx="1000" cy="390" r="3" fill="none" stroke="#059669" stroke-width="1.5"/>
+  <text x="1010" y="394" class="g-foot">Every report stays fully auditable</text>
+  <rect x="36" y="446" width="1208" height="44" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2" stroke-dasharray="5 4"/>
+  <circle cx="58" cy="468" r="3.8" fill="none" stroke="#10b981" stroke-width="1.6"/>
+  <text x="72" y="472.5" class="bar-text">Both Local Mode (prepare + verify) and Multi-Agent Mode (prepare + run) enforce all four guardrails fail-closed</text>
+</svg>

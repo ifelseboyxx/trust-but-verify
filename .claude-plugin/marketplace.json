@@ -1,0 +1,18 @@
+{
+  "name": "trust-but-verify",
+  "owner": {
+    "name": "ifelseboyxx",
+    "url": "https://github.com/ifelseboyxx"
+  },
+  "metadata": {
+    "description": "Strictly read-only 16-lens code review skill with SHA-256 Zero-write baseline verification; works single-agent out of the box and upgrades to multi-CLI cross-verification."
+  },
+  "plugins": [
+    {
+      "name": "trust-but-verify",
+      "source": "./",
+      "description": "Read-only 16-lens code review skill with SHA-256 zero-write verification, single-agent local mode, and multi-agent cross-CLI verification with Host-grounding.",
+      "category": "development"
+    }
+  ]
+}

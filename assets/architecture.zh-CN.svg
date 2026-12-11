@@ -1,0 +1,183 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1340 636" width="1340" height="636">
+  <defs>
+    <pattern id="dotGrid" width="18" height="18" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.15" fill="#d9e0ea"/>
+    </pattern>
+    <marker id="openChevron" markerWidth="10" markerHeight="10" refX="7.5" refY="5" orient="auto">
+      <path d="M 1.5,1.5 L 7.5,5 L 1.5,8.5" fill="none" stroke="#6c5ce7" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <style>
+      text { font-family: 'Hiragino Sans GB', 'PingFang SC', 'Helvetica Neue', Helvetica, Arial, 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif; }
+      .top-title { font-family: 'SF Mono', 'JetBrains Mono', Menlo, Monaco, Consolas, 'Liberation Mono', monospace; font-size: 16px; font-weight: 700; fill: #0f172a; }
+      .top-sub { font-family: 'Hiragino Sans GB', 'PingFang SC', 'Helvetica Neue', Helvetica, Arial, 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif; font-size: 12.5px; font-weight: 400; fill: #64748b; }
+      .eyebrow { font-family: 'Hiragino Sans GB W6', 'PingFang SC', 'Helvetica Neue', Helvetica, Arial, 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif; font-size: 10.5px; font-weight: 700; letter-spacing: 0.7px; fill: #64748b; }
+      .eyebrow-accent { font-family: 'Hiragino Sans GB W6', 'PingFang SC', 'Helvetica Neue', Helvetica, Arial, 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif; font-size: 10.5px; font-weight: 700; letter-spacing: 1px; fill: #5b46f6; }
+      .grp-name { font-family: 'Hiragino Sans GB W6', 'PingFang SC', 'Helvetica Neue', Helvetica, Arial, 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif; font-size: 11.5px; font-weight: 700; fill: #1e293b; }
+      .grp-tag { font-family: 'Hiragino Sans GB', 'PingFang SC', 'Helvetica Neue', Helvetica, Arial, 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif; font-size: 10px; font-weight: 400; fill: #6366f1; }
+      .grp-tag-muted { font-family: 'Hiragino Sans GB', 'PingFang SC', 'Helvetica Neue', Helvetica, Arial, 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif; font-size: 10px; font-weight: 400; fill: #64748b; }
+      .lens-slug { font-family: 'SF Mono', 'JetBrains Mono', Menlo, Monaco, Consolas, 'Liberation Mono', monospace; font-size: 10.5px; font-weight: 700; fill: #1e293b; }
+      .lens-gloss { font-family: 'Hiragino Sans GB', 'PingFang SC', 'Helvetica Neue', Helvetica, Arial, 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif; font-size: 11px; font-weight: 400; fill: #64748b; }
+      .hero-title { font-family: 'SF Mono', 'JetBrains Mono', Menlo, Monaco, Consolas, 'Liberation Mono', monospace; font-size: 20px; font-weight: 700; fill: #0f172a; }
+      .hero-sub { font-family: 'Hiragino Sans GB', 'PingFang SC', 'Helvetica Neue', Helvetica, Arial, 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif; font-size: 11.5px; font-weight: 400; fill: #475569; }
+      .hero-key { font-family: 'SF Mono', 'JetBrains Mono', Menlo, Monaco, Consolas, 'Liberation Mono', monospace; font-size: 11px; font-weight: 700; fill: #312e81; }
+      .hero-key-cjk { font-family: 'Hiragino Sans GB W6', 'PingFang SC', 'Helvetica Neue', Helvetica, Arial, 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif; font-size: 11px; font-weight: 700; fill: #312e81; }
+      .hero-val { font-family: 'Hiragino Sans GB', 'PingFang SC', 'Helvetica Neue', Helvetica, Arial, 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif; font-size: 11.5px; font-weight: 400; fill: #334155; }
+      .hero-hosts { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 10.5px; font-weight: 500; fill: #6366f1; }
+      .cmd-line { font-family: 'SF Mono', 'JetBrains Mono', Menlo, Monaco, Consolas, 'Liberation Mono', monospace; font-size: 11.5px; font-weight: 400; fill: #475569; }
+      .pill-title { font-family: 'Hiragino Sans GB W6', 'PingFang SC', 'Helvetica Neue', Helvetica, Arial, 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif; font-size: 12px; font-weight: 700; fill: #0f172a; }
+      .pill-tag { font-family: 'SF Mono', 'JetBrains Mono', Menlo, Monaco, Consolas, 'Liberation Mono', monospace; font-size: 10px; font-weight: 400; fill: #6366f1; }
+      .pill-tag-green { font-family: 'SF Mono', 'JetBrains Mono', Menlo, Monaco, Consolas, 'Liberation Mono', monospace; font-size: 10px; font-weight: 400; fill: #059669; }
+      .pill-sub { font-family: 'Hiragino Sans GB', 'PingFang SC', 'Helvetica Neue', Helvetica, Arial, 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif; font-size: 11px; font-weight: 400; fill: #64748b; }
+      .pill-dashed { font-family: 'Hiragino Sans GB W6', 'PingFang SC', 'Helvetica Neue', Helvetica, Arial, 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif; font-size: 11.5px; font-weight: 700; fill: #334155; }
+      .flow-lbl { font-family: 'SF Mono', 'JetBrains Mono', Menlo, Monaco, Consolas, 'Liberation Mono', monospace; font-size: 11px; font-weight: 400; fill: #64748b; }
+      .flow-lbl-zh { font-family: 'Hiragino Sans GB', 'PingFang SC', 'Helvetica Neue', Helvetica, Arial, 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif; font-size: 11px; font-weight: 400; fill: #64748b; }
+    </style>
+  </defs>
+
+  <!-- Subtle Dot-Grid Canvas -->
+  <rect width="1340" height="636" rx="12" fill="#fafbfc"/>
+  <rect width="1340" height="636" rx="12" fill="url(#dotGrid)"/>
+
+  <!-- Quiet Editorial Header -->
+  <text x="36" y="42" class="top-title">trust-but-verify</text>
+  <text x="206" y="42" class="top-sub">16 透镜只读代码审查 Skill · 单 Agent 开箱即用 · 多 Agent 异构验证升级</text>
+  <line x1="36" y1="56" x2="1304" y2="56" stroke="#e6ebf2" stroke-width="1"/>
+
+  <!-- Left Fan-In Bezier Curves -->
+  <path d="M 378.0,137.0 C 408.0,137.0 402.0,338.0 430.0,338.0" fill="none" stroke="#b4aaf8" stroke-width="1.5" stroke-linecap="round"/>
+  <path d="M 378.0,299.0 C 408.0,299.0 402.0,338.0 430.0,338.0" fill="none" stroke="#b4aaf8" stroke-width="1.5" stroke-linecap="round"/>
+  <path d="M 378.0,451.0 C 408.0,451.0 402.0,338.0 430.0,338.0" fill="none" stroke="#b4aaf8" stroke-width="1.5" stroke-linecap="round"/>
+  <path d="M 378.0,558.0 C 408.0,558.0 402.0,338.0 430.0,338.0" fill="none" stroke="#b4aaf8" stroke-width="1.5" stroke-linecap="round"/>
+  <line x1="430.0" y1="338.0" x2="466.0" y2="338.0" stroke="#7b6ef6" stroke-width="1.6" marker-end="url(#openChevron)"/>
+  <circle cx="430.0" cy="338.0" r="3.6" fill="#5b46f6"/>
+  <text x="447.0" y="328.0" text-anchor="middle" class="flow-lbl-zh">路由</text>
+
+  <!-- Right Fan-Out Bezier Curves -->
+  <line x1="808.0" y1="338.0" x2="848.0" y2="338.0" stroke="#5b46f6" stroke-width="1.6"/>
+  <path d="M 848.0,338.0 C 882.0,338.0 880.0,126.0 914.0,126.0" fill="none" stroke="#b4aaf8" stroke-width="1.5" stroke-linecap="round"/>
+  <path d="M 848.0,338.0 C 882.0,338.0 880.0,190.0 914.0,190.0" fill="none" stroke="#b4aaf8" stroke-width="1.5" stroke-linecap="round"/>
+  <path d="M 848.0,338.0 C 882.0,338.0 880.0,284.0 914.0,284.0" fill="none" stroke="#b4aaf8" stroke-width="1.5" stroke-linecap="round"/>
+  <path d="M 848.0,338.0 C 882.0,338.0 880.0,348.0 914.0,348.0" fill="none" stroke="#b4aaf8" stroke-width="1.5" stroke-linecap="round"/>
+  <path d="M 848.0,338.0 C 882.0,338.0 880.0,442.0 914.0,442.0" fill="none" stroke="#93e0c2" stroke-width="1.5" stroke-linecap="round"/>
+  <path d="M 848.0,338.0 C 882.0,338.0 880.0,506.0 914.0,506.0" fill="none" stroke="#93e0c2" stroke-width="1.5" stroke-linecap="round"/>
+  <path d="M 848.0,338.0 C 882.0,338.0 880.0,570.0 914.0,570.0" fill="none" stroke="#93e0c2" stroke-width="1.5" stroke-linecap="round"/>
+  <circle cx="848.0" cy="338.0" r="3.8" fill="#5b46f6"/>
+  <text x="828.0" y="328.0" text-anchor="middle" class="flow-lbl-zh">执行</text>
+
+  <!-- Left Column: 4 Clean Stacked Dimension Cards -->
+  <rect x="36" y="76" width="342" height="122" rx="11" fill="#ffffff" stroke="#d8dee9" stroke-width="1.2"/>
+  <circle cx="52" cy="94" r="3.2" fill="#5b46f6"/>
+  <text x="62" y="98" class="grp-name">基础工程 · 4</text>
+  <text x="364" y="97.5" text-anchor="end" class="grp-tag">+ 实时组合本机上游 Skill</text>
+  <line x1="50" y1="106" x2="364" y2="106" stroke="#eef2f6" stroke-width="1"/>
+  <text x="52" y="124" class="lens-slug">code-review</text>
+  <text x="174" y="124" class="lens-gloss">逻辑错误、边界条件与规格</text>
+  <text x="52" y="142.5" class="lens-slug">security</text>
+  <text x="174" y="142.5" class="lens-gloss">权限控制、输入校验与漏洞</text>
+  <text x="52" y="161.0" class="lens-slug">web-ui</text>
+  <text x="174" y="161.0" class="lens-gloss">前端界面、可访问性与规范</text>
+  <text x="52" y="179.5" class="lens-slug">architecture</text>
+  <text x="174" y="179.5" class="lens-gloss">模块边界、依赖与合理性</text>
+  <rect x="36" y="212" width="342" height="174" rx="11" fill="#ffffff" stroke="#d8dee9" stroke-width="1.2"/>
+  <circle cx="52" cy="230" r="3.2" fill="#7c3aed"/>
+  <text x="62" y="234" class="grp-name">批判性思维 · 7</text>
+  <text x="364" y="233.5" text-anchor="end" class="grp-tag-muted">假设、连锁与证伪</text>
+  <line x1="50" y1="242" x2="364" y2="242" stroke="#eef2f6" stroke-width="1"/>
+  <text x="52" y="260" class="lens-slug">first-principles</text>
+  <text x="174" y="260" class="lens-gloss">第一性原理，审视基础假设</text>
+  <text x="52" y="278.0" class="lens-slug">alternatives</text>
+  <text x="174" y="278.0" class="lens-gloss">替代方案，对比三条路径</text>
+  <text x="52" y="296.0" class="lens-slug">reframe</text>
+  <text x="174" y="296.0" class="lens-gloss">重新定义问题，防方向跑偏</text>
+  <text x="52" y="314.0" class="lens-slug">ripple</text>
+  <text x="174" y="314.0" class="lens-gloss">涟漪效应，追踪跨模块连锁</text>
+  <text x="52" y="332.0" class="lens-slug">cross-domain</text>
+  <text x="174" y="332.0" class="lens-gloss">跨领域思考，借鉴成熟解法</text>
+  <text x="52" y="350.0" class="lens-slug">adversarial</text>
+  <text x="174" y="350.0" class="lens-gloss">对抗性审查，找反例与竞态</text>
+  <text x="52" y="368.0" class="lens-slug">cognitive</text>
+  <text x="174" y="368.0" class="lens-gloss">认知复杂度，审视维护成本</text>
+  <rect x="36" y="400" width="342" height="102" rx="11" fill="#ffffff" stroke="#d8dee9" stroke-width="1.2"/>
+  <circle cx="52" cy="418" r="3.2" fill="#64748b"/>
+  <text x="62" y="422" class="grp-name">工程治理与复盘 · 3</text>
+  <text x="364" y="421.5" text-anchor="end" class="grp-tag-muted">演进与防线</text>
+  <line x1="50" y1="430" x2="364" y2="430" stroke="#eef2f6" stroke-width="1"/>
+  <text x="52" y="448" class="lens-slug">archaeology</text>
+  <text x="174" y="448" class="lens-gloss">代码考古，梳理历史包袱</text>
+  <text x="52" y="466.5" class="lens-slug">pr-velocity</text>
+  <text x="174" y="466.5" class="lens-gloss">PR 交付效率与评审瓶颈</text>
+  <text x="52" y="485.0" class="lens-slug">rework-retro</text>
+  <text x="174" y="485.0" class="lens-gloss">返工分析与防线规则固化</text>
+  <rect x="36" y="516" width="342" height="84" rx="11" fill="#ffffff" stroke="#d8dee9" stroke-width="1.2"/>
+  <circle cx="52" cy="534" r="3.2" fill="#10b981"/>
+  <text x="62" y="538" class="grp-name">产品体验 · 2</text>
+  <text x="364" y="537.5" text-anchor="end" class="grp-tag-muted">阻力与反馈</text>
+  <line x1="50" y1="546" x2="364" y2="546" stroke="#eef2f6" stroke-width="1"/>
+  <text x="52" y="564" class="lens-slug">ux-friction</text>
+  <text x="174" y="564" class="lens-gloss">用户体验阻力与操作成本</text>
+  <text x="52" y="582.5" class="lens-slug">motion</text>
+  <text x="174" y="582.5" class="lens-gloss">动效、状态切换与交互反馈</text>
+
+  <!-- Center Focal Hero Card -->
+  <rect x="468" y="200" width="340" height="268" rx="14" fill="#f5f3ff" stroke="#5b46f6" stroke-width="1.6"/>
+  <text x="490" y="228" class="eyebrow-accent">只读审查引擎 · 纯标准库</text>
+  <text x="490" y="256" class="hero-title">trust-but-verify</text>
+  <text x="490" y="276" class="hero-sub">宿主控制面 + 纯 Python 3.9+ 标准库执行器</text>
+  <line x1="488" y1="291" x2="788" y2="291" stroke="#ddd6fe" stroke-width="1"/>
+  <circle cx="494" cy="312" r="2.8" fill="#5b46f6"/>
+  <text x="504" y="316" class="hero-key">SKILL.md</text>
+  <text x="570" y="316" class="hero-val">锁定范围、路由透镜与本地核真</text>
+  <circle cx="494" cy="343" r="2.8" fill="#5b46f6"/>
+  <text x="504" y="347" class="hero-key">prepare</text>
+  <text x="570" y="347" class="hero-val">过滤 diff 暂存 $TMPDIR，剥离凭据</text>
+  <circle cx="494" cy="374" r="2.8" fill="#5b46f6"/>
+  <text x="504" y="378" class="hero-key">SHA-256</text>
+  <text x="570" y="378" class="hero-val">前后摘要校验，改写即退码 3 硬停</text>
+  <circle cx="494" cy="405" r="2.8" fill="#5b46f6"/>
+  <text x="504" y="409" class="hero-key-cjk">零写死</text>
+  <text x="570" y="409" class="hero-val">不绑模型型号，支持 config.json</text>
+  <line x1="488" y1="436" x2="788" y2="436" stroke="#e4defe" stroke-width="1"/>
+  <text x="638.0" y="456" text-anchor="middle" class="hero-hosts">Claude · Codex · Cursor · agy · OpenCode · Kimi · Grok</text>
+  <text x="638.0" y="496" text-anchor="middle" class="cmd-line">npx skills add ifelseboyxx/trust-but-verify</text>
+  <text x="638.0" y="516" text-anchor="middle" class="top-sub">零第三方依赖 · 按场景自动选透镜或对话直接点名</text>
+
+  <!-- Right Column: Section Micro-Eyebrows & 7 Clean Stacked Pills -->
+  <text x="918" y="89" class="eyebrow">单 AGENT 默认模式 · 无需额外 CLI</text>
+  <text x="918" y="247" class="eyebrow">多 AGENT 交叉验证 · 装有其他 CLI 自动升级</text>
+  <text x="918" y="405" class="eyebrow">核真报告与前后快照校验</text>
+  <rect x="914" y="100" width="390" height="52" rx="10" fill="#ffffff" stroke="#d8dee9" stroke-width="1.2"/>
+  <circle cx="932" cy="119" r="3.6" fill="#5b46f6"/>
+  <text x="944" y="123" class="pill-title">宿主本地独立冷审</text>
+  <text x="1290" y="122.5" text-anchor="end" class="pill-tag">local-subagent / inline</text>
+  <text x="944" y="141" class="pill-sub">仅装 Claude Code 或 Codex 直接运行，绝不自套壳嵌套进程</text>
+  <rect x="914" y="164" width="390" height="52" rx="10" fill="#ffffff" stroke="#d8dee9" stroke-width="1.2"/>
+  <circle cx="932" cy="183" r="3.6" fill="#5b46f6"/>
+  <text x="944" y="187" class="pill-title">全量 16 透镜 + 事后基线核验</text>
+  <text x="1290" y="186.5" text-anchor="end" class="pill-tag">prepare + verify</text>
+  <text x="944" y="205" class="pill-sub">同样实时组合本机上游 Skill，并执行完整 SHA-256 零写入校验</text>
+  <rect x="914" y="258" width="390" height="52" rx="10" fill="#ffffff" stroke="#d8dee9" stroke-width="1.2"/>
+  <circle cx="932" cy="277" r="3.6" fill="#5b46f6"/>
+  <text x="944" y="281" class="pill-title">7 个外部只读 CLI 并行调度</text>
+  <text x="1290" y="280.5" text-anchor="end" class="pill-tag">cross-agent</text>
+  <text x="944" y="299" class="pill-sub">codex · claude · opencode · agy · grok · kimi · mcode</text>
+  <rect x="914" y="322" width="390" height="52" rx="10" fill="#ffffff" stroke="#d8dee9" stroke-width="1.2"/>
+  <circle cx="932" cy="341" r="3.6" fill="#5b46f6"/>
+  <text x="944" y="345" class="pill-title">反同源跨模型冷审与追问</text>
+  <text x="1290" y="344.5" text-anchor="end" class="pill-tag">Session ID</text>
+  <text x="944" y="363" class="pill-sub">自动避开写码同源模型，按 CLI 注入只读沙箱，支持同会话追问</text>
+  <rect x="914" y="416" width="390" height="52" rx="10" fill="#ffffff" stroke="#d8dee9" stroke-width="1.2"/>
+  <circle cx="932" cy="435" r="3.6" fill="#10b981"/>
+  <text x="944" y="439" class="pill-title">对照源码逐条核真与多端共识</text>
+  <text x="1290" y="438.5" text-anchor="end" class="pill-tag-green">Host-Verified</text>
+  <text x="944" y="457" class="pill-sub">核实 path:line，合并 Consensus / Unique，证伪指控附反证归档</text>
+  <rect x="914" y="480" width="390" height="52" rx="10" fill="#ffffff" stroke="#d8dee9" stroke-width="1.2"/>
+  <circle cx="932" cy="499" r="3.6" fill="#10b981"/>
+  <text x="944" y="503" class="pill-title">全链路执行溯源</text>
+  <text x="1290" y="502.5" text-anchor="end" class="pill-tag-green">Provenance</text>
+  <text x="944" y="521" class="pill-sub">跟随输出语言交付，如实记录模式、版本、模型档位、耗时与漏审</text>
+  <rect x="914" y="544" width="390" height="52" rx="10" fill="#fcfdfd" stroke="#cbd5e1" stroke-width="1.2" stroke-dasharray="5 4"/>
+  <circle cx="932" cy="563" r="3.6" fill="none" stroke="#10b981" stroke-width="1.6"/>
+  <text x="944" y="567" class="pill-dashed">目标仓库前后快照校验无变更</text>
+  <text x="1290" y="566.5" text-anchor="end" class="pill-tag-green">SHA-256 CLEAN</text>
+  <text x="944" y="585" class="pill-sub">覆盖 HEAD、status、暂存与工作区 diff、refs 与未跟踪文件</text>
+</svg>

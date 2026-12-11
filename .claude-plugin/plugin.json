@@ -1,0 +1,21 @@
+{
+  "name": "trust-but-verify",
+  "version": "0.1.0",
+  "description": "Strictly read-only 16-lens code review skill with SHA-256 Zero-write baseline verification; runs single-agent out of the box and upgrades to multi-CLI cross-verification with Host-grounding.",
+  "author": {
+    "name": "ifelseboyxx",
+    "url": "https://github.com/ifelseboyxx"
+  },
+  "homepage": "https://github.com/ifelseboyxx/trust-but-verify#readme",
+  "repository": "https://github.com/ifelseboyxx/trust-but-verify",
+  "license": "MIT",
+  "keywords": [
+    "agent-skill",
+    "code-review",
+    "multi-agent",
+    "read-only",
+    "host-grounding",
+    "claude-code",
+    "codex"
+  ]
+}
