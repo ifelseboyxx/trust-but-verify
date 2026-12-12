@@ -21,6 +21,14 @@ import stream_filters
 import user_config
 import workspace
 
+# A clock can touch prose in languages without spaces between words.
+FOLLOW_UP_CLOCK = re.compile(r"(?<![A-Za-z0-9_./:-])(?:[A-Za-z]+:)?[0-9]{1,2}:[0-9]{2}(?![0-9])")
+FOLLOW_UP_EVIDENCE = re.compile(
+    r"(?<![\w./-])/?(?=[\w./-]*[^\W\d])[\w.-][\w./-]*:[1-9][0-9]*(?![A-Za-z0-9_/])"
+    r"|(?<![A-Za-z0-9_])commit[ \t]+`?[a-fA-F0-9]{7,64}(?![A-Za-z0-9_])"
+    r"|(?<![A-Za-z0-9_])Inconclusive(?![A-Za-z0-9_])\W*\w"
+)
+
 
 @dataclass
 class AdapterRequest:
@@ -37,6 +45,7 @@ class AdapterRequest:
     timeout_sec: int | None = None
     resume_session: str = ""
     followup_text: str = ""
+    previous_digest: str = ""
     title: str = ""
     allow_nested_sandbox_fallback: bool = False
     config_path: Path | None = None
@@ -75,21 +84,27 @@ def parse_job_entry(
     if resume and not parsers.SESSION_ID_RE.match(resume):
         raise ValueError(f"job {job_id}: invalid resume_session format: {resume!r}")
     followup = _optional_str(entry, "followup_text", job_id)
+    previous_digest = _optional_str(entry, "previous_digest", job_id)
+    if resume and not previous_digest:
+        raise ValueError(f"job {job_id}: Follow-up requires previous_digest from a clean run")
+    if followup and not resume:
+        raise ValueError(f"job {job_id}: followup_text requires resume_session")
 
     brief = validate_file(str(entry["brief_path"]), work_dir, "brief_path", job_id) if entry.get("brief_path") else None
     diff = validate_file(str(entry["diff_path"]), work_dir, "diff_path", job_id) if entry.get("diff_path") else None
     if not resume and brief is None:
         raise ValueError(f"job {job_id}: missing valid brief_path")
     if resume and not followup.strip():
-        raise ValueError(f"job {job_id}: follow-up job is missing followup_text")
+        raise ValueError(f"job {job_id}: Follow-up requires followup_text")
 
     lenses_raw = entry.get("lenses")
-    if lenses_raw is None:
-        lenses: list[str] = []
-    elif isinstance(lenses_raw, list) and all(isinstance(x, str) and x.strip() for x in lenses_raw):
-        lenses = [x.strip() for x in lenses_raw]
-    else:
-        raise ValueError(f"job {job_id}: lenses must be an array of non-empty strings")
+    if (
+        not isinstance(lenses_raw, list)
+        or not lenses_raw
+        or not all(isinstance(x, str) and x.strip() for x in lenses_raw)
+    ):
+        raise ValueError(f"job {job_id}: lenses must be a non-empty array of non-empty strings")
+    lenses = [x.strip() for x in lenses_raw]
 
     depth_raw = entry.get("depth")
     depth = ""
@@ -124,6 +139,7 @@ def parse_job_entry(
         timeout_sec=timeout_sec,
         resume_session=resume,
         followup_text=followup,
+        previous_digest=previous_digest,
         title=_optional_str(entry, "title", job_id),
         allow_nested_sandbox_fallback=fallback_raw,
         config_path=config_path,
@@ -409,11 +425,16 @@ def run_adapter(
     report = str(raw.get("report") or "")
     status = str(raw.get("status") or "failed")
     anomalies = list(raw.get("anomalies", []))
-    missing = parsers.find_missing_lenses(report, req.lenses) if req.lenses else []
-    if missing and status == "success":
-        anomalies.append(f"completed with missing lens sections: {', '.join(missing)}")
-    elif missing and status == "timeout_partial":
-        anomalies.append(f"timed out with uncovered lens sections: {', '.join(missing)}")
+    if req.resume_session or req.previous_digest:
+        # The Host checks the verdict itself in Output language.
+        evidence = FOLLOW_UP_EVIDENCE.search(FOLLOW_UP_CLOCK.sub(" ", report))
+        missing = [] if status in ("success", "timeout_partial") and evidence else list(req.lenses)
+        if status == "success" and not evidence:
+            anomalies.append("Follow-up lacks an evidence anchor or Inconclusive explanation")
+    else:
+        missing = parsers.find_missing_lenses(report, req.lenses) if req.lenses else []
+        if missing and status in ("success", "timeout_partial"):
+            anomalies.append(f"missing or incomplete Lens sections: {', '.join(missing)}")
 
     eff_used = raw.get("effective_effort", resolved_effort)
     model_val, model_src = _resolve_provenance(

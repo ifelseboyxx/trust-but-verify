@@ -5,18 +5,18 @@
 
 [English](README.md) | 简体中文
 
-**内置 16 个具名审查透镜、带 SHA-256 零写入门禁的只读代码审查 Skill。** 即使本机只装了一个编程 Agent（如只有 Codex 或只有 Claude Code），`trust-but-verify` 也能直接当结构化审查 Skill 开箱即用。当你本机装了其他外部 CLI（`codex`、`claude`、`opencode`、`agy`、`grok`、`kimi`、`mcode`）时，它会自动升级为并行 **多 Agent 交叉验证**，拉起异构 CLI 做独立冷审，再由宿主 Agent 对照本地源码逐条核真后输出报告。
+**让每条审查结论都有据可查。** `trust-but-verify` 是一个只读代码审查 Skill。它会标明检查过哪些文件、哪些问题有本地证据、哪些判断还缺信息，并用 SHA-256 比对审查前后的工作区状态。
 
-> 单 Agent 装上就能直接审；多 CLI 环境下解锁异构交叉验证（**Claude Code 写 + Codex 审**、**Codex 写 + Claude 审**及多端并行共识）。
+只装一个 Agent 就能本地审查。想交叉验证时，可以点名其他 CLI 独立审查。首次审查时，如果检测到其他 CLI 且你没有指定模式，宿主会先让你选择本地或外部审查。
 
 ![trust-but-verify 整体架构](assets/architecture.zh-CN.svg)
 
 ## 解决什么问题
 
-- **4 大类 16 个具名审查透镜**：覆盖基础工程（`code-review`、`security`、`web-ui`、`architecture`）、批判性思维（`first-principles`、`alternatives`、`reframe`、`ripple`、`cross-domain`、`adversarial`、`cognitive`）、工程治理与复盘（`archaeology`、`pr-velocity`、`rework-retro`）和产品体验（`ux-friction`、`motion`）。基础工程 4 种还支持实时读取本机已安装的上游专业 Skill，未安装时自动回退内置基线。
-- **单 Agent 开箱即用，多 Agent 按需升级**：不强绑多 CLI，也不写死模型型号。单个宿主即可完整运行；装了额外 CLI 后自动解锁反同源跨模型审查、多端 `Consensus` / `Unique (<cli>)` 共识收敛与同会话追问。
+- **按任务选择审查重点**。可直接点名 [16 个透镜](docs/lenses.zh-CN.md)，也可以让宿主根据代码、设计、产品体验或工程复盘自动选择。
+- **独立审查**。可选 `codex`、`claude`、`opencode`、`agy`、`grok`、`kimi`、`mcode`。多端重复发现按根因合并，保留来源。
 - **前后快照零写入门禁**：纯 Python 3.9+ 标准库执行器在审查前后比对 Git `HEAD`、`status`、暂存与未暂存 diff、`show-ref` 及未跟踪文件 SHA-256 快照；只要结束时出现差异，立刻以退出码 `3` 硬停。
-- **本地核真与证伪归档**：输出报告前，宿主 Agent 对照本地 `path:line` 逐条核验所有 `P0`、`P1` 及核心逻辑、安全、架构指控；被源码证伪的外部指控附一行反证归入独立表格。
+- **区分已核实和待核实的问题**。宿主核查所有 `P0`、`P1` 及核心逻辑、安全和架构指控，给出证伪依据，把证据不足的判断标为 `Inconclusive`。只有 `Host-Verified` 缺陷计入统计和获授权的修复范围。
 
 ## 快速上手
 
@@ -61,7 +61,10 @@ claude plugin install trust-but-verify@trust-but-verify
 ## 核验后发现
 
 ### F01 `[P1]` 读取 diff 附件前须拒绝软链接越界
-- **透镜 / 来源**：`security` · `codex`（`Unique (codex)`）· **`Host-Verified`**
+- **透镜 / 来源**：`security` · `codex`· **`Host-Verified`**
+
+## 待核实
+- `Inconclusive` · `ripple` · 重试是否会重复入账取决于服务端去重策略，需要核对接口契约。
 
 ## 已证伪的外部指控
 | 来源 CLI | 透镜 | 外部指控 | 本地反证事实 |
@@ -77,6 +80,7 @@ claude plugin install trust-but-verify@trust-but-verify
 | **[架构设计、四层保障与配置](docs/architecture.zh-CN.md)** | 双模执行策略、三层职责划分、六步流程、仓库目录结构、四层安全与可信保障图、宿主/CLI 支持矩阵与可选 `config.json` |
 | **[安全边界说明](SECURITY.md)** | 信任边界、子进程凭据剥离以及 SHA-256 零写入基线明确不覆盖的范围（英文） |
 | **[参与贡献与本地测试](CONTRIBUTING.md)** | Python 3.9–3.14 测试命令、Ruff 校验与新增适配器规范（英文） |
+| **[审查效果对照案例](tests/evaluation/README.md)** | 使用相同样本比较原生审查、本地模式与多端交叉验证（英文） |
 | **[术语表](GLOSSARY.md)** 与 **[变更日志](CHANGELOG.md)** | 统一领域术语与版本记录（英文） |
 
 ## 开源协议

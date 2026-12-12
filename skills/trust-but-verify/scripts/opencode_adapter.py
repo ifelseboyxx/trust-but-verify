@@ -249,7 +249,7 @@ def run_opencode(
         cmd += [
             "--",
             (
-                "Follow the attached read-only review Brief and pre-generated diff.patch. "
+                "Follow the attached read-only review Brief. Read any attached patch first. "
                 "Read only the attached files and repository source, make zero modifications, "
                 "and follow the Output language specified in the Brief."
             ),

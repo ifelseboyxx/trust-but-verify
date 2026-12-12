@@ -45,6 +45,20 @@ def _init_repo(repo: Path) -> None:
 
 
 class WorkspaceTests(unittest.TestCase):
+    def test_history_evidence_uses_source_without_textconv(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            _init_repo(repo)
+            (repo / ".git/info/attributes").write_text("app.py diff=sample\n", encoding="utf-8")
+            _git(repo, "config", "diff.sample.textconv", "wc -c")
+            before = workspace.capture_baseline(repo)
+            for command in ("log", "show"):
+                with self.subTest(command=command):
+                    result = workspace._git_cmd(repo, command, "-p", "HEAD", "--", "app.py")
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn(b"+print('v1')", result.stdout)
+            self.assertTrue(workspace.verify_baseline(repo, before)["clean"])
+
     def test_classify_filtered_path(self) -> None:
         self.assertEqual(workspace.classify_filtered_path("package-lock.json"), "lockfile")
         self.assertEqual(workspace.classify_filtered_path("sub/Cargo.lock"), "lockfile")

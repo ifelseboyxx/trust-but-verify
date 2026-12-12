@@ -69,7 +69,7 @@
   <text x="380" y="338" class="g-item">多端收敛 Consensus / Unique</text>
   <rect x="364" y="376" width="244" height="28" rx="7" fill="#ffffff" stroke="#eef2f6" stroke-width="1" stroke-dasharray="4 3"/>
   <circle cx="376" cy="390" r="3" fill="none" stroke="#5b46f6" stroke-width="1.5"/>
-  <text x="386" y="394" class="g-foot">保留 Session ID 支持同会话追问</text>
+  <text x="386" y="394" class="g-foot">追问前比对工作区摘要</text>
   <rect x="660" y="82" width="276" height="336" rx="13" fill="#ffffff" stroke="#d8dee9" stroke-width="1.2"/>
   <text x="678" y="110" class="g-num" fill="#5b46f6">GUARD 03</text>
   <text x="918" y="110" text-anchor="end" class="g-risk" fill="#5b46f6">防模型幻觉</text>
@@ -89,7 +89,7 @@
   <text x="692" y="338" class="g-item">证伪指控附反证归入独立表格</text>
   <rect x="676" y="376" width="244" height="28" rx="7" fill="#ffffff" stroke="#eef2f6" stroke-width="1" stroke-dasharray="4 3"/>
   <circle cx="688" cy="390" r="3" fill="none" stroke="#5b46f6" stroke-width="1.5"/>
-  <text x="698" y="394" class="g-foot">外部结论默认不可信，核真才放行</text>
+  <text x="698" y="394" class="g-foot">证据不足标记为 Inconclusive</text>
   <rect x="972" y="82" width="276" height="336" rx="13" fill="#f2fdf7" stroke="#10b981" stroke-width="1.5"/>
   <text x="990" y="110" class="g-num" fill="#059669">GUARD 04</text>
   <text x="1230" y="110" text-anchor="end" class="g-risk" fill="#059669">防暗箱漏审</text>

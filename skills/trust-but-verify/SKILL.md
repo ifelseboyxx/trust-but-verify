@@ -1,14 +1,14 @@
 ---
 name: trust-but-verify
-description: Read-only 16-lens code review skill with SHA-256 zero-write verification; works single-agent out of the box and upgrades to multi-CLI verification.
+description: Read-only code review with 16 lenses, local evidence checks, a SHA-256 workspace baseline and optional multi-CLI review.
 disable-model-invocation: true
 ---
 
 # Trust But Verify (`trust-but-verify`)
 
-Run strictly read-only, 16-Lens reviews on `<repo_root>` backed by [scripts/audit_runner.py](scripts/audit_runner.py) and a pre/post SHA-256 **Zero-write baseline**. Operate directly inside the **Host agent** (**Local mode**) when no other Reviewer CLI is installed or when the user asks for a local review; upgrade to **Multi-agent mode** whenever external **Reviewers** are installed or named, dispatching parallel **Cold review** sessions and verifying every claim via **Host-grounding**.
+Review `<repo_root>` read-only. Use [scripts/audit_runner.py](scripts/audit_runner.py) for the SHA-256 **Zero-write baseline** and external dispatch. The **Host agent** owns scope, evidence checks and the final report.
 
-Keep `<repo_root>` untouched throughout review; edit code after reporting only when the triggering user message explicitly authorized post-review fixes. Execute Steps 1–6 in order and satisfy each step's `Done when` gate before advancing.
+Follow Steps 1–6 in order. Satisfy each `Done when` gate before advancing, or stop at an explicit exit. Edit only after reporting and only with explicit permission in the triggering request.
 
 ## 1. Lock Scope, Output Language, Execution Mode, and Depth
 
@@ -32,22 +32,18 @@ Lock five inputs:
    2. Primary natural language of the triggering user message (ignoring code, paths, commands, and CLI names);
    3. Prior user message's natural language when the triggering message has none;
    4. `default_output_language` from optional `~/.config/trust-but-verify/config.json`, or English when unset.
-3. **Execution mode** (zero dead ends for single-agent users):
-   - **Multi-agent mode (`cross-agent`)**:
-     - Dispatch directly when the user named specific Reviewer(s) or a configured alias (including built-in `minimax` -> `mcode`).
-     - Ask once when no Reviewer is named and `probe` finds `>= 1` non-self Reviewer CLI (or when a router/family is ambiguous or the user asks to pick models/efforts): present locked scope and initial Lenses first, with the anti-same-source non-self Reviewer first and `local` (single-agent) as an explicit option.
-   - **Local mode (`local-subagent` or `local-inline`)**:
-     - Dispatch directly with zero confirmation when the user asks for a local/single-agent review OR when `probe` finds no non-self external Reviewer CLI (run directly inside the Host agent rather than spawning a nested copy of the Host's own CLI).
-     - Prefer a fresh read-only native subagent (`local-subagent`) when the Host supports isolated subagents for **Cold review** separation; otherwise run inline read-only (`local-inline`).
-4. **Run mode** (zero interruption inside the same conversation):
-   - **Follow-up** (asking about a just-reported Multi-agent finding while `<repo_root>` is unchanged): reuse the prior round's Reviewer, model, effort, nested-sandbox policy, and `session_id` (falling back to `Targeted Follow-Up Brief` when no `session_id` exists) and dispatch directly.
-   - **Post-fix Cold review** (same Reviewer already used in this conversation without a switch request): launch a fresh **Cold review** session with the same Reviewer, model, effort, and nested-sandbox policy, injecting accepted trade-offs and recently fixed items under `Prior Decisions / Wontfix`.
-   - **Initial Cold review**: start fresh with zero prior conversation anchoring.
+3. **Execution mode**:
+   - Honor an explicit local request or named Reviewer(s), including aliases. For a Follow-up or post-fix review, keep the prior Reviewer, model, effort and nested-sandbox decision unless the user switches.
+   - Otherwise, when `probe` finds a non-self Reviewer, present scope and proposed Lenses, recommend a non-self Reviewer and offer `local` in one confirmation. Resolve ambiguous model families here.
+   - With no non-self Reviewer, use Local mode directly. Prefer a fresh read-only native subagent (`local-subagent`), otherwise use `local-inline`. Use `cross-agent` for external Reviewers.
+4. **Run mode**:
+   - A question about a just-reported external finding is a candidate **Follow-up**. Carry the finding's Reviewer and Lens into Step 3 to check the workspace digest.
+   - For a **Cold review**, start a fresh session. After fixes, include settled decisions and items to spot-check under `Prior Decisions / Wontfix`.
 5. **Model and Review depth** (Multi-agent mode):
    - Omit `model` so each Reviewer uses its local CLI default unless specified by the user or optional user config.
    - Infer **Review depth** (`light`, `standard`, `deep`) semantically from the user's request; Review depth adjusts reasoning effort only, leaving the model unchanged.
 
-Done when: exact scope, Output language, Execution mode (`cross-agent`, `local-subagent`, or `local-inline`), Reviewer list (if `cross-agent`), run mode, and any explicit model or Review depth overrides are locked with zero unresolved ambiguity.
+Done when: exact scope, Output language, Execution mode (`cross-agent`, `local-subagent`, or `local-inline`), Reviewer list (if `cross-agent`), run mode (pending the Follow-up digest check), and any explicit model or Review depth overrides are locked with zero unresolved ambiguity.
 
 ## 2. Route Lenses and Split Batches
 
@@ -67,13 +63,13 @@ Load only the Lens reference file(s) owning this turn's selected Lenses:
 - **Engineering governance & retro (3)** — `archaeology`, `pr-velocity`, `rework-retro` -> [references/lenses-audit.md](references/lenses-audit.md)
 - **Product experience (2)** — `ux-friction`, `motion` -> [references/lenses-product.md](references/lenses-product.md)
 
-Split Lenses into parallel Batches respecting each Reviewer's **Lens budget** (1–4 standard; 1–2 for a **Slow reviewer** such as `kimi` or models matched by `slow_model_patterns` / `lens_budget <= 2`; 1–4 per subagent Batch in `local-subagent`), grouping orthogonal Lenses together.
+Group orthogonal Lenses into parallel Batches. For external Reviewers, use the effective `lens_budget` from `probe` and check model overrides against [cli-adapters.md](references/cli-adapters.md). Assign up to four Lenses per local subagent. Defer history and PR sampling until Step 3.
 
-Done when: every selected Lens is assigned within budget, every required Lens file has been read, and every Core engineering Lens has resolved either a matched local upstream skill or its offline baseline.
+Done when: each selected Lens has a planned Batch and each Core engineering Lens has a local skill or offline baseline.
 
 ## 3. Prepare Read-Only Workspace and Briefs
 
-Create `$TMPDIR/trust-but-verify-*`, filtered `diff.patch`, and the pre-run SHA-256 **Zero-write baseline**:
+Capture the baseline. Supply `--diff` only for change reviews. Use `--paths` to narrow a diff. For files, specs or history, list the targets directly in the Brief.
 
 ```bash
 python3 <skill_dir>/scripts/audit_runner.py prepare \
@@ -83,11 +79,13 @@ python3 <skill_dir>/scripts/audit_runner.py prepare \
   [--keep-build]
 ```
 
-Write into the returned `work_dir`:
-1. One `brief-<batch-id>.md` per Batch following `External Brief Template` in [references/report-format.md](references/report-format.md) (or `Targeted Follow-Up Brief` for session-less Follow-up), injecting only that Batch's Lens criteria plus `Prior Decisions / Wontfix` from round 2 onward (for `local-inline`, use the Brief structure directly as your read-only checklist without extra temp files);
-2. In Multi-agent mode, `jobs.json` matching the schema in [references/cli-adapters.md](references/cli-adapters.md).
+For a candidate Follow-up, compare `prepare.digest` to the previous clean `run` result's `baseline.digest`. If either is missing or they differ, start a fresh Cold review of the relevant scope, without reusing the session. Otherwise follow the [Follow-up Batch contract](references/cli-adapters.md).
 
-Done when: `prepare` returned `work_dir` and `baseline.json`, all required Briefs (and `jobs.json` in `cross-agent` mode) are ready inside `work_dir`, and `<repo_root>` has zero writes.
+Only after `prepare` succeeds, collect [history and PR evidence](references/lenses-audit.md) for the relevant Lenses. Record coverage gaps and omit Lenses without the required evidence. If no Batch remains, run the `verify` command in Step 4, Branch B for baseline verification and cleanup. Report any baseline failure and all gaps, state that no review ran, and stop.
+
+Use [report-format.md](references/report-format.md) for the appropriate Brief. Include only assigned criteria and supporting facts. Use `diff.path` only if present. Write `brief-<batch-id>.md` inside `work_dir` for each new session. For `local-inline`, use the checklist directly. For `cross-agent`, write [jobs.json](references/cli-adapters.md) in the same directory.
+
+Done when: `prepare` succeeded, every Batch has its inputs, and every Follow-up has a matching digest. On exit `3`, halt and report the baseline failure.
 
 ## 4. Announce Dispatch and Execute
 
@@ -97,7 +95,7 @@ Emit one plain-text dispatch notice in **Output language** (unwrapped text, outs
 
 ### Branch A: Multi-agent mode (`cross-agent`)
 
-When dispatching `codex` from a Host agent whose shell runs inside an outer sandbox (causing `probe` to report `nested_sandbox_blocked: true`), run `audit_runner.py run` outside the Host's outer sandbox first (via the Host's single-command sandbox exemption/escalation) so `codex` executes inside its native `--sandbox read-only`. Only when the outer sandbox cannot be bypassed—and `reviewers.codex.allow_nested_sandbox_fallback` is not enabled in user config—ask once per conversation whether to set `allow_nested_sandbox_fallback: true` (honestly noting that a writable outer sandbox relies on the Brief + post-run SHA-256 gate rather than upfront write blocking) or switch Reviewers, then reuse that decision for the rest of the conversation.
+For `codex` with `nested_sandbox_blocked: true`, apply the [nested sandbox procedure](references/cli-adapters.md) first.
 
 ```bash
 python3 <skill_dir>/scripts/audit_runner.py run \
@@ -108,11 +106,14 @@ python3 <skill_dir>/scripts/audit_runner.py run \
 
 Handle runner outcomes strictly by branch:
 - `baseline.clean == false` (exit code `3`): halt immediately, report the dirty baseline diff to the user, and stop before Host-grounding.
-- `status == "failed"` (`workdir_retained_reason == "failed_job"`): retry a fixable non-timeout failure at most once in place, then run:
+- Exit `1`: correct invalid inputs before dispatch. On a missing or mismatched `previous_digest`, use a fresh Cold review. Clean up any abandoned work directory.
+- `status == "failed"` (`workdir_retained_reason == "failed_job"`): retry a fixable non-timeout failure at most once in place for the failed Batches only. If the runner retained a clean work directory, run:
   ```bash
   python3 <skill_dir>/scripts/audit_runner.py cleanup --work-dir "<work_dir>"
   ```
 - `timeout_partial` or `timeout`: ground any partial output as-is and report uncovered Lenses (`missing_lenses`) explicitly instead of launching a second Cold review.
+
+For every status, including `success`, report `missing_lenses` as uncovered. Preserve the clean `baseline.digest` with the Reviewer settings and session ID in this conversation.
 
 ### Branch B: Local mode (`local-subagent` or `local-inline`)
 
@@ -130,19 +131,18 @@ Done when: dispatch notice emitted, all Batches (or local Lens checks) settled, 
 
 ## 5. Grounding and Convergence
 
-- **Multi-agent mode & `local-subagent`** (full **Host-grounding**):
-  - Verify every `P0`, `P1`, and every architectural, security, or logic claim against local `path:line`, symbols, and execution paths; stamp verified items `Host-Verified`.
-  - Stamp verified `P2` items `Host-Verified`; stamp unverified `P2` items `External-Unverified`.
-  - Move every claim disproved by local source or read-only facts into `Refuted claims` with exact one-line counter-evidence (keeping the Reviewer's original quote verbatim when it replied in another language).
-  - When `>= 2` Reviewers ran, merge duplicate root causes and tag each finding `Consensus` or `Unique (<cli>)`.
-- **`local-inline`**:
-  - Anchor every finding directly to verified local `path:line` or `commit <sha>` and stamp it `Host-Verified`; omit `Multi-Reviewer Cross-Check` and `Refuted claims`.
+Check every `P0`, `P1` and architectural, security or logic claim against local `path:line`, execution paths or read-only facts. Reassess severity using the [Brief rubric](references/report-format.md). For Follow-ups, check the direct verdict and evidence against the original finding. For each Cold review, check the Lens exit criteria even when the runner found complete sections.
 
-Done when: every `P0`, `P1`, and core architectural/security/logic claim is verified locally (`Host-Verified`) or archived in `Refuted claims` with counter-evidence, every `P2` carries an honest verification label, and any multi-Reviewer duplicates are merged and tagged.
+- Confirmed: mark `Host-Verified` with local evidence. Ground every `local-inline` finding directly.
+- Disproved: move to `Refuted claims` with one line of counter-evidence.
+- Checked but unresolved: mark `Inconclusive` with the missing fact and a decisive check. Keep unchecked non-core `P2` claims separate as `External-Unverified`.
+- With multiple Reviewers, merge duplicate root causes and label independent reports `Consensus` or `Unique (<cli>)`.
+
+Done when: all mandatory checks have evidence or a documented gap, every claim has a disposition, and only confirmed defects count toward totals or authorized fixes.
 
 ## 6. Emit Report and Handoff
 
-Format the report using `Final Report Schema` in [references/report-format.md](references/report-format.md) (`Compact Mode` for single-Lens, quick Local checks, or Follow-up), translating headings, labels, and prose into **Output language** while keeping all fixed English machine tokens verbatim. Populate Provenance honestly—recording `Execution mode` (`cross-agent`, `local-subagent`, or `local-inline`), noting single-model scope in Local mode, and surfacing every runtime anomaly, retry, salvage round, uncovered Lens, and `Lens Fallback`.
+Follow the mode selection and Final Report Schema in [references/report-format.md](references/report-format.md). Translate user-facing prose into **Output language**. Identify single-model reviews, all anomalies, fallback sources and gaps. Use `No findings` only for completed checks.
 
 Finish by handoff branch:
 - **Review-only request**: keep `<repo_root>` read-only and offer concise next steps (fix verified `P0`/`P1`, follow up on a specific `F01`, run a post-edit Cold review, or cross-check with another Reviewer CLI when in Local mode).

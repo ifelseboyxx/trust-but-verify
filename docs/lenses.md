@@ -49,6 +49,8 @@ Checked in order (first match wins):
 | `pr-velocity` | PR cycle time and collaboration bottleneck analysis across a Git or GitHub PR time window |
 | `rework-retro` | Clusters recurring fixes, reverts, and churn hotspots to harden prevention at architecture, type/CI, or test layers |
 
+After capturing the baseline, the Host gathers Git or PR evidence for the selected window and includes the same sample in relevant Briefs. When PR data is unavailable, local merges are labeled as a proxy. Checks without sufficient data are reported as uncovered.
+
 ## Product Experience (2)
 
 | Lens | Focus |

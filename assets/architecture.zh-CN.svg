@@ -143,7 +143,7 @@
 
   <!-- Right Column: Section Micro-Eyebrows & 7 Clean Stacked Pills -->
   <text x="918" y="89" class="eyebrow">单 AGENT 默认模式 · 无需额外 CLI</text>
-  <text x="918" y="247" class="eyebrow">多 AGENT 交叉验证 · 装有其他 CLI 自动升级</text>
+  <text x="918" y="247" class="eyebrow">多 AGENT 交叉验证 · 点名或确认后运行</text>
   <text x="918" y="405" class="eyebrow">核真报告与前后快照校验</text>
   <rect x="914" y="100" width="390" height="52" rx="10" fill="#ffffff" stroke="#d8dee9" stroke-width="1.2"/>
   <circle cx="932" cy="119" r="3.6" fill="#5b46f6"/>
@@ -164,7 +164,7 @@
   <circle cx="932" cy="341" r="3.6" fill="#5b46f6"/>
   <text x="944" y="345" class="pill-title">反同源跨模型冷审与追问</text>
   <text x="1290" y="344.5" text-anchor="end" class="pill-tag">Session ID</text>
-  <text x="944" y="363" class="pill-sub">自动避开写码同源模型，按 CLI 注入只读沙箱，支持同会话追问</text>
+  <text x="944" y="363" class="pill-sub">优先推荐其他 CLI，工作区摘要一致时可追问</text>
   <rect x="914" y="416" width="390" height="52" rx="10" fill="#ffffff" stroke="#d8dee9" stroke-width="1.2"/>
   <circle cx="932" cy="435" r="3.6" fill="#10b981"/>
   <text x="944" y="439" class="pill-title">对照源码逐条核真与多端共识</text>

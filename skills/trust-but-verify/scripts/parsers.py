@@ -27,16 +27,46 @@ def sanitize_session_id(raw: Any) -> str:
     return val if SESSION_ID_RE.match(val) else ""
 
 
+LENS_HEADER = re.compile(r"(?im)^#{2,4}[ \t]+Lens:[ \t]*([\w-]+)[ \t]*$")
+LIST_PREFIX = re.compile(r"^(?:(?:[-*+]|[0-9]{1,9}[.)])[ \t]+)+")
+FINDING_START = re.compile(r"(?m)^\[P[0-3]\][ \t]*")
+FINDING_FIELDS = ("Location", "Problem", "Evidence", "Target state", "Verification")
+
+
+def _complete_section(body: str) -> bool:
+    if re.search(r"(?m)^(?:Uncovered\b|\[P[0-3]?$)", body):
+        return False
+    parts = FINDING_START.split(body)
+    if not re.search(r"(?m)^Inspected scope:[ \t]*\S", parts[0]):
+        return False
+    if len(parts) == 1:
+        return bool(re.search(r"(?m)^(?:Findings:[ \t]*)?No findings[.]?\Z", body.rstrip()))
+    return all(
+        finding
+        and not finding.startswith("\n")
+        and all(re.search(rf"(?m)^{field}:[ \t]*\S", finding) for field in FINDING_FIELDS)
+        for finding in parts[1:]
+    )
+
+
 def find_missing_lenses(report: str, expected_lenses: list[str]) -> list[str]:
-    missing: list[str] = []
-    for lens in expected_lenses:
-        token = lens.strip()
-        if not token:
+    # Quoted examples inside fenced blocks cannot establish coverage.
+    lines = []
+    fence = ""
+    for line in report.splitlines():
+        text = line.strip()
+        if fence:
+            if text.startswith(fence) and not text.strip(fence[0]):
+                fence = ""
             continue
-        pat = re.compile(rf"(?im)^#{{2,4}}\s+Lens:\s*`?{re.escape(token)}`?(?:\s|$)")
-        if not pat.search(report):
-            missing.append(token)
-    return missing
+        text = LIST_PREFIX.sub("", text)
+        if text.startswith(("```", "~~~")):
+            fence = text[: len(text) - len(text.lstrip(text[0]))]
+        else:
+            lines.append(text.replace("`", "").replace("**", ""))
+    sections = LENS_HEADER.split("\n".join(lines))
+    complete = {lens.lower() for lens, body in zip(sections[1::2], sections[2::2]) if _complete_section(body)}
+    return [lens for lens in expected_lenses if lens.lower() not in complete]
 
 
 def _iter_bounded_lines(path: Path, max_bytes: int = MAX_STREAM_PARSE_BYTES):

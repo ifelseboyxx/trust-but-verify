@@ -1,7 +1,7 @@
 {
   "name": "trust-but-verify",
-  "version": "0.1.0",
-  "description": "Strictly read-only 16-lens code review skill with SHA-256 Zero-write baseline verification; runs single-agent out of the box and upgrades to multi-CLI cross-verification with Host-grounding.",
+  "version": "0.2.0",
+  "description": "Strictly read-only 16-lens code review skill with SHA-256 Zero-write baseline verification; runs single-agent out of the box and offers optional multi-CLI cross-verification with Host-grounding.",
   "author": {
     "name": "ifelseboyxx",
     "url": "https://github.com/ifelseboyxx"

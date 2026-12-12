@@ -4,6 +4,23 @@ All notable changes to `trust-but-verify` are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-12
+
+### Breaking changes
+
+- Every `jobs.json` Batch now requires a non-empty `lenses` array. Keep the Brief's English field labels when writing localized replies.
+- Follow-ups require `previous_digest` from the earlier clean `baseline.digest`. Run `prepare` again after upgrading. The digest now includes the repository root. Start a fresh Cold review if the previous digest is missing or the workspace has changed.
+
+### Changed
+
+- The runner reports incomplete Cold review sections in `missing_lenses` even when the Reviewer exits successfully. It ignores fenced examples in Markdown lists and distinguishes timestamps and URL ports from Follow-up evidence.
+- Reports separate `Inconclusive` claims from confirmed defects, unchecked claims and refutations. Only confirmed defects count toward totals and authorized fixes.
+- The Host gathers shared history evidence after capturing the baseline, with external diff drivers and text conversion disabled. Reviewers inspect named targets directly when no patch is supplied.
+
+### Added
+
+- A review quality comparison fixture and scoring guide in `tests/evaluation/`.
+
 ## [0.1.0] - 2026-12-11
 
 ### Added
