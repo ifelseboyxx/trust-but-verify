@@ -61,8 +61,11 @@ def _git_env() -> dict[str, str]:
     return env
 
 
-def _git_cmd(repo_root: Path, *args: str) -> subprocess.CompletedProcess[bytes]:
-    return _git_cmd_stdin(repo_root, None, *args)
+def _git_cmd(repo_root: Path, command: str, *args: str) -> subprocess.CompletedProcess[bytes]:
+    # History patches can invoke a configured textconv driver even without --ext-diff.
+    if command in ("log", "show"):
+        args = ("--no-ext-diff", "--no-textconv", *args)
+    return _git_cmd_stdin(repo_root, None, command, *args)
 
 
 def _git_cmd_stdin(repo_root: Path, stdin_bytes: bytes | None, *args: str) -> subprocess.CompletedProcess[bytes]:

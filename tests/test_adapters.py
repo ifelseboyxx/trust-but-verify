@@ -64,7 +64,7 @@ if args and args[0] == "sandbox":
     print("sandbox_apply: Operation not permitted", file=sys.stderr); sys.exit(1)
 pathlib.Path({str(codex_log)!r}).write_text(json.dumps(args), encoding="utf-8")
 out_idx = args.index("-o") + 1
-pathlib.Path(args[out_idx]).write_text("### Lens: code-review\\nNo findings\\n", encoding="utf-8")
+pathlib.Path(args[out_idx]).write_text("### Lens: code-review\\nInspected scope: src.py\\nNo findings\\n", encoding="utf-8")
 print(
     "OpenAI Codex v0.176.0\\nsession id: cx-1\\nmodel: parsed-codex\\n"
     "sandbox: danger-full-access\\nreasoning effort: medium",
@@ -85,7 +85,7 @@ pathlib.Path({str(claude_log)!r}).write_text(json.dumps(args), encoding="utf-8")
 print(json.dumps({{"type": "system", "session_id": "cl-9", "model": "claude-parsed"}}), flush=True)
 print(json.dumps({{
     "type": "result", "session_id": "cl-9", "num_turns": 2,
-    "result": "### Lens: ripple\\nNo findings",
+    "result": "### Lens: ripple\\nInspected scope: src.py\\nNo findings",
 }}), flush=True)
 """,
             )
@@ -99,7 +99,7 @@ args = sys.argv[1:]
 if args == ["--version"]:
     print("grok 1.0.106"); sys.exit(0)
 pathlib.Path({str(grok_log)!r}).write_text(json.dumps(args), encoding="utf-8")
-print(json.dumps({{"session_id": "gk-42", "result": "### Lens: ripple\\nNo findings", "num_turns": 2}}))
+print(json.dumps({{"session_id": "gk-42", "result": "### Lens: ripple\\nInspected scope: src.py\\nNo findings", "num_turns": 2}}))
 """,
             )
 
@@ -156,6 +156,7 @@ print(json.dumps({{"session_id": "gk-42", "result": "### Lens: ripple\\nNo findi
                 self.assertEqual(cl_res["model"], "claude-parsed")
                 self.assertEqual(cl_res["model_source"], "parsed")
                 cl_args = json.loads(claude_log.read_text(encoding="utf-8"))
+                self.assertNotIn("diff.patch", " ".join(cl_args))
                 self.assertIn("--tools", cl_args)
                 self.assertEqual(cl_args[cl_args.index("--tools") + 1], "Read,Grep,Glob")
                 self.assertIn("--permission-mode", cl_args)
@@ -203,7 +204,7 @@ settings = json.loads(pathlib.Path(settings_path).read_text(encoding="utf-8"))
 pathlib.Path({str(agy_log)!r}).write_text(json.dumps({{"args": args, "settings": settings}}), encoding="utf-8")
 print(json.dumps({{
     "status": "SUCCESS", "conversation_id": "c-1",
-    "response": "### Lens: code-review\\nNo findings",
+    "response": "### Lens: code-review\\nInspected scope: src.py\\nNo findings",
 }}))
 """,
             )
@@ -226,7 +227,7 @@ print(json.dumps({{"status": "succeeded", "sessionId": "mc-2", "output": "ok"}})
                 """
 import json, sys
 print(json.dumps({"role": "meta", "type": "session.resume_hint", "session_id": "km-1"}))
-print(json.dumps({"role": "assistant", "content": "### Lens: code-review\\nNo findings"}))
+print(json.dumps({"role": "assistant", "content": "### Lens: code-review\\nInspected scope: src.py\\nNo findings"}))
 """,
             )
 
@@ -280,6 +281,7 @@ print(json.dumps({"role": "assistant", "content": "### Lens: code-review\\nNo fi
                 )
                 self.assertEqual(mc_res["status"], "success")
                 mc_call = json.loads(mcode_log.read_text(encoding="utf-8"))
+                self.assertNotIn("diff.patch", " ".join(mc_call["args"]))
                 self.assertIn("--input", mc_call["args"])
                 self.assertEqual(mc_call["stdin"], "- inspect F01")
 

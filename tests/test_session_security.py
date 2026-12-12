@@ -60,7 +60,10 @@ class SessionSecurityRegressionTests(unittest.TestCase):
                 brief = work / "brief.md"
                 brief.write_text("# Brief\n", encoding="utf-8")
                 jobs = work / "jobs.json"
-                jobs.write_text(json.dumps([{"id": "j1", "cli": "grok", "brief_path": str(brief)}]), encoding="utf-8")
+                jobs.write_text(
+                    json.dumps([{"id": "j1", "lenses": ["code-review"], "cli": "grok", "brief_path": str(brief)}]),
+                    encoding="utf-8",
+                )
 
                 with mock.patch("adapters.run_adapter") as run_mock:
                     # 1. Missing baseline.json -> exit 3, 0 reviewer launches.

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import shutil
@@ -43,6 +45,92 @@ def _init_git_repo(repo: Path) -> None:
 
 
 class RunnerTests(unittest.TestCase):
+    def test_cold_review_requires_lenses_before_dispatch(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / "repo"
+            repo.mkdir()
+            work = root / "work"
+            args = ["--repo", str(repo), "--work-dir", str(work)]
+            self.assertEqual(audit_runner.main(["prepare", *args]), 0)
+            brief = work / "brief.md"
+            brief.write_text("Review a.py", encoding="utf-8")
+            jobs = work / "jobs.json"
+            for fields in ({}, {"lenses": []}):
+                jobs.write_text(json.dumps([{"cli": "grok", "brief_path": str(brief), **fields}]), encoding="utf-8")
+                with mock.patch("registry.resolve_binary", return_value=None):
+                    self.assertEqual(audit_runner.main(["run", *args, "--jobs", str(jobs)]), 1)
+
+    def test_follow_up_requires_unchanged_workspace_before_dispatch(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / "repo"
+            repo.mkdir()
+            source = repo / "a.py"
+            source.write_text("x = 1\n", encoding="utf-8")
+            work = root / "work"
+            args = ["--repo", str(repo), "--work-dir", str(work)]
+            jobs = work / "jobs.json"
+            output = root / "result.json"
+            calls = root / "calls"
+            binary = _write_exec(
+                root / "grok",
+                f"""
+import json, pathlib, sys
+if "--version" in sys.argv:
+    print("grok 1")
+    sys.exit(0)
+pathlib.Path({str(calls)!r}).touch()
+answer = "Still checking" if "pending" in sys.argv else "Retract F01. See a.py:1."
+print(json.dumps({{"session_id": "s1", "result": answer}}))
+""",
+            )
+
+            def prepare():
+                with contextlib.redirect_stdout(io.StringIO()) as stdout:
+                    self.assertEqual(audit_runner.main(["prepare", *args]), 0)
+                return json.loads(stdout.getvalue())
+
+            def run(**fields):
+                calls.unlink(missing_ok=True)
+                jobs.write_text(json.dumps([dict(cli="grok", lenses=["ripple"], **fields)]), encoding="utf-8")
+                with (
+                    mock.patch("registry.resolve_binary", return_value=str(binary)),
+                    mock.patch("pathlib.Path.home", return_value=root),
+                ):
+                    return audit_runner.main(
+                        ["run", *args, "--jobs", str(jobs), "--out", str(output), "--config", str(root / "no-config")]
+                    )
+
+            first = prepare()
+            brief = work / "brief.md"
+            brief.write_text("Review a.py", encoding="utf-8")
+            self.assertEqual(run(brief_path=str(brief)), 0)
+            summary = json.loads(output.read_text(encoding="utf-8"))
+            self.assertEqual(summary["results"][0]["missing_lenses"], ["ripple"])
+            digest = summary["baseline"]["digest"]
+            self.assertEqual(first["digest"], digest)
+            resume = {"resume_session": "s1", "followup_text": "Recheck F01"}
+            self.assertEqual(prepare()["digest"], digest)
+            self.assertEqual(run(**resume), 1)
+            self.assertFalse(calls.exists())
+            for job in (resume, {"brief_path": str(brief)}):
+                self.assertEqual(run(previous_digest=digest, **job), 0)
+                self.assertTrue(calls.exists())
+                result = json.loads(output.read_text(encoding="utf-8"))["results"][0]
+                self.assertEqual(result["missing_lenses"], [])
+
+            self.assertEqual(run(previous_digest=digest, resume_session="s1", followup_text="pending"), 0)
+            incomplete = json.loads(output.read_text(encoding="utf-8"))["results"][0]
+            self.assertEqual(incomplete["missing_lenses"], ["ripple"])
+
+            source.write_text("x = 2\n", encoding="utf-8")
+            self.assertEqual(run(previous_digest=digest, **resume), 3)
+            self.assertFalse(calls.exists())
+            self.assertNotEqual(prepare()["digest"], digest)
+            self.assertEqual(run(previous_digest=digest, **resume), 1)
+            self.assertFalse(calls.exists())
+
     def test_dirty_baseline_exit_3_and_cleanup_ownership(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -56,7 +144,10 @@ class RunnerTests(unittest.TestCase):
                 brief = work / "brief.md"
                 brief.write_text("# Brief\n", encoding="utf-8")
                 jobs = work / "jobs.json"
-                jobs.write_text(json.dumps([{"id": "bad", "cli": "grok", "brief_path": str(brief)}]), encoding="utf-8")
+                jobs.write_text(
+                    json.dumps([{"id": "bad", "lenses": ["code-review"], "cli": "grok", "brief_path": str(brief)}]),
+                    encoding="utf-8",
+                )
                 fake_bin = root / "bin"
                 fake_bin.mkdir()
                 _write_exec(
@@ -122,7 +213,9 @@ print(json.dumps({{"session_id": "gk-bad", "result": "ok"}}))
                     ),
                     1,
                 )
-                bad_jobs = [{"id": "d1", "cli": "grok", "brief_path": str(brief), "depth": "ultra"}]
+                bad_jobs = [
+                    {"id": "d1", "lenses": ["code-review"], "cli": "grok", "brief_path": str(brief), "depth": "ultra"}
+                ]
                 jobs.write_text(json.dumps(bad_jobs), encoding="utf-8")
                 with self.assertRaises(ValueError):
                     audit_runner._load_jobs(jobs, repo, work)
@@ -188,7 +281,10 @@ time.sleep(30)
                     encoding="utf-8",
                 )
                 jobs = work / "jobs.json"
-                jobs.write_text(json.dumps([{"id": "j1", "cli": "fast", "brief_path": str(brief)}]), encoding="utf-8")
+                jobs.write_text(
+                    json.dumps([{"id": "j1", "lenses": ["code-review"], "cli": "fast", "brief_path": str(brief)}]),
+                    encoding="utf-8",
+                )
                 fake_bin = root / "bin"
                 fake_bin.mkdir()
                 grok_log = root / "grok_cfg_args.json"
@@ -200,7 +296,7 @@ args = sys.argv[1:]
 if args == ["--version"]:
     print("grok 1.0.106"); sys.exit(0)
 pathlib.Path({str(grok_log)!r}).write_text(json.dumps(args), encoding="utf-8")
-print(json.dumps({{"session_id": "gk-cfg", "result": "### Lens: code-review\\nNo findings"}}))
+print(json.dumps({{"session_id": "gk-cfg", "result": "### Lens: code-review\\nInspected scope: src.py\\nNo findings"}}))
 """,
                 )
                 out_json = root / "summary.json"

@@ -114,17 +114,17 @@ disallowedTools:
   - WriteFile
   - StrReplaceFile
 ---
-Strictly read-only review mode: read the pre-generated diff.patch first, inspect source text only as
+Strictly read-only review mode: inspect source text only as
 needed, keep the repository untouched, and follow the Output language specified in the Brief.
 """
 
 CLAUDE_APPEND_SYSTEM_PROMPT = (
-    "Strictly read-only review mode: read the pre-generated diff.patch first, inspect repository source "
+    "Strictly read-only review mode: inspect repository source "
     "with Read/Grep/Glob only, make zero modifications, and follow the Output language specified in the Brief."
 )
 
 MCODE_APPEND_SYSTEM_PROMPT = (
-    "Strictly read-only review mode: read the pre-generated diff.patch first, inspect source text and "
+    "Strictly read-only review mode: inspect source text and "
     "read-only commands only, skip images/PDFs/network/MCP/subagents, keep the repository untouched, "
     "and follow the Output language specified in the Brief."
 )

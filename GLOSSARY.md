@@ -1,6 +1,6 @@
 # trust-but-verify
 
-A user-invoked agent skill for strictly read-only, 16-lens code reviews backed by a SHA-256 Zero-write baseline. It runs out of the box in Local mode inside the Host agent and upgrades to Multi-agent cross-CLI verification with Host-grounding when external Reviewer CLIs are available.
+A user-invoked agent skill for strictly read-only, 16-lens code reviews backed by a SHA-256 Zero-write baseline. It runs out of the box in Local mode inside the Host agent and offers Multi-agent cross-CLI verification with Host-grounding when other Reviewer CLIs are available.
 
 ## Language
 
@@ -47,7 +47,7 @@ A review round run in a fresh **Reviewer** session so earlier rounds cannot anch
 _Avoid_: fresh review, clean session
 
 **Follow-up**:
-A question sent into the same **Reviewer** session that produced the findings being asked about.
+A question about an earlier finding on an unchanged workspace, using the same **Reviewer** session when available or a targeted Brief otherwise.
 _Avoid_: 同轮追问, resume review
 
 ### Output
@@ -61,6 +61,9 @@ _Avoid_: conversation language, 对话语言, locale
 **Host-grounding**:
 The **Host agent** checking each **Reviewer** claim against local source or read-only commands; "host" always means the **Host agent**, never the machine.
 _Avoid_: verification pass, fact-check
+
+**Inconclusive**:
+A checked claim that cannot yet be confirmed or disproved. Record the missing evidence separately from unchecked `External-Unverified` claims and confirmed findings.
 
 **Refuted claim**:
 A **Reviewer** claim disproved by **Host-grounding**, archived separately with a one-line counter-evidence.

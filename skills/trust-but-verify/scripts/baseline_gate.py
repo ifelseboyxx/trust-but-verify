@@ -189,7 +189,9 @@ def capture_baseline(
         tracked = sorted({os.fsdecode(p) for p in tracked_proc.stdout.split(b"\0") if p})
         untracked = sorted({os.fsdecode(p) for p in untracked_proc.stdout.split(b"\0") if p})
 
-        hasher = hashlib.sha256()
+        # Follow-ups compare digests across sessions, including identical trees at different roots or commits.
+        hasher = hashlib.sha256(os.fsencode(repo_str) + b"\0git\0" + head.encode("ascii") + b"\0")
+        hasher.update(status_proc.stdout)
         hasher.update(refs_proc.stdout)
         hasher.update(b"\0--DIFF--\0")
         hasher.update(diff_proc.stdout)
@@ -227,7 +229,7 @@ def capture_baseline(
             "capture_error": "",
         }
 
-    hasher = hashlib.sha256()
+    hasher = hashlib.sha256(os.fsencode(repo_str) + b"\0dir\0")
     files: dict[str, str] = {}
     walk_errors: list[str] = []
 
@@ -306,6 +308,7 @@ def verify_baseline(
 
     return {
         "clean": clean,
+        "digest": after["digest"] if clean else None,
         "head_changed": head_changed,
         "digest_changed": digest_changed,
         "changed_files": changed_files,

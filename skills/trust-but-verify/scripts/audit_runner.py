@@ -143,6 +143,7 @@ def cmd_prepare(args: argparse.Namespace) -> int:
             "is_git_repo": baseline["is_git_repo"],
             "work_dir": str(work_dir),
             "baseline_path": str(baseline_path),
+            "digest": baseline["digest"],
             "diff": diff_meta,
         }
     )
@@ -227,20 +228,22 @@ def cmd_run(args: argparse.Namespace) -> int:
             _log(str(err))
             return 1
 
-    if not args.work_dir:
-        dirty = session_store.dirty_baseline_result("DIRTY (missing --work-dir from prepare; cannot verify zero-write)")
+    def halt_dirty(path: str, baseline: dict[str, Any]) -> int:
         _emit_json(
             {
                 "repo_root": str(repo_root),
-                "work_dir": "",
+                "work_dir": path,
                 "cleaned_up": False,
                 "workdir_retained_reason": "dirty_baseline",
-                "baseline": dirty,
+                "baseline": baseline,
                 "results": [],
             },
             out_path,
         )
         return 3
+
+    if not args.work_dir:
+        return halt_dirty("", session_store.dirty_baseline_result("DIRTY (missing --work-dir from prepare)"))
 
     try:
         work_dir = session_store.validate_outside_repo(args.work_dir, repo_root, "--work-dir")
@@ -250,21 +253,19 @@ def cmd_run(args: argparse.Namespace) -> int:
 
     baseline_before, dirty_pre = session_store.load_baseline_strict(work_dir, repo_root)
     if dirty_pre is not None or baseline_before is None:
-        _emit_json(
-            {
-                "repo_root": str(repo_root),
-                "work_dir": str(work_dir),
-                "cleaned_up": False,
-                "workdir_retained_reason": "dirty_baseline",
-                "baseline": dirty_pre or session_store.dirty_baseline_result("DIRTY (missing pre-run baseline)"),
-                "results": [],
-            },
-            out_path,
+        return halt_dirty(
+            str(work_dir), dirty_pre or session_store.dirty_baseline_result("DIRTY (missing pre-run baseline)")
         )
-        return 3
 
     try:
         requests = _load_jobs(jobs_path, repo_root, work_dir, config_path=cfg_path)
+        previous = {req.previous_digest for req in requests if req.previous_digest}
+        if previous and previous != {baseline_before["digest"]}:
+            raise ValueError("previous_digest differs from prepare. Start a fresh Cold review.")
+        if previous:
+            preflight = workspace.verify_baseline(repo_root, baseline_before)
+            if not preflight["clean"]:
+                return halt_dirty(str(work_dir), preflight)
         defaults_cache = _validate_request_budgets(requests, cfg)
     except (OSError, ValueError, TypeError) as err:
         _log(f"failed to parse jobs: {err}")

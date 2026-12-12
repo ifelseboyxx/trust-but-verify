@@ -5,7 +5,7 @@
     "url": "https://github.com/ifelseboyxx"
   },
   "metadata": {
-    "description": "Strictly read-only 16-lens code review skill with SHA-256 Zero-write baseline verification; works single-agent out of the box and upgrades to multi-CLI cross-verification."
+    "description": "Strictly read-only 16-lens code review skill with SHA-256 Zero-write baseline verification; works single-agent out of the box and offers optional multi-CLI cross-verification."
   },
   "plugins": [
     {

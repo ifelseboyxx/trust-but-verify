@@ -239,6 +239,60 @@ provider:
 
 
 class ParserTests(unittest.TestCase):
+    def test_lens_coverage_requires_scope_and_complete_outcome_per_section(self) -> None:
+        report = """### Lens: `code-review`
+- Inspected scope: a.py
+- No findings
+### Lens: security
+- Inspected scope: a.py
+- [P1] Missing check
+  - Location: a.py:3
+  - Problem: empty input raises
+  - Evidence: L2 a.py:3
+  - Target state: reject empty input
+  - Verification: exercise empty input
+### Lens: reframe
+No findings
+### Lens: alternatives
+Inspected scope: a.py
+[P2] Partial
+### Lens: archaeology
+Inspected scope: a.py
+No findings yet
+Uncovered: git history unavailable
+### Lens: ripple"""
+        report += "\n```markdown\n### Lens: ripple\nInspected scope: b.py\nNo findings\n```"
+        expected = ["code-review", "security", "reframe", "alternatives", "archaeology", "ripple"]
+        self.assertEqual(
+            parsers.find_missing_lenses(report, expected), ["reframe", "alternatives", "archaeology", "ripple"]
+        )
+
+    def test_list_fences_exclude_examples_without_hiding_the_next_lens(self) -> None:
+        for marker, fence in (("-", "```"), ("*", "~~~"), ("+", "```"), ("1.", "~~~"), ("2)", "```")):
+            report = f"""{marker} {fence}markdown
+    ### Lens: security
+    Inspected scope: a.py
+    No findings
+    {fence}
+### Lens: ripple
+Inspected scope: b.py
+No findings"""
+            with self.subTest(marker=marker):
+                self.assertEqual(parsers.find_missing_lenses(report, ["security", "ripple"]), ["security"])
+
+    def test_example_and_cut_off_finding_are_not_completed_checks(self) -> None:
+        report = """````markdown
+```
+### Lens: architecture
+Inspected scope: a.py
+No findings
+````
+### Lens: ripple
+Inspected scope: a.py
+No findings
+[P1"""
+        self.assertEqual(parsers.find_missing_lenses(report, ["architecture", "ripple"]), ["architecture", "ripple"])
+
     def test_parse_codex_and_claude_streams(self) -> None:
         stderr = (
             "OpenAI Codex v0.176.0\n"
@@ -361,10 +415,6 @@ class ParserTests(unittest.TestCase):
         g_ok = parsers.parse_grok_output(0, False, g_payload)
         self.assertEqual(g_ok["status"], "success")
         self.assertEqual(g_ok["steps"], 3)
-        self.assertEqual(
-            parsers.find_missing_lenses("### Lens: code-review\nNo findings", ["code-review", "security"]),
-            ["security"],
-        )
 
 
 if __name__ == "__main__":

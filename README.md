@@ -5,18 +5,18 @@
 
 English | [简体中文](README.zh-CN.md)
 
-**A read-only, 16-lens code review skill backed by a SHA-256 zero-write gate.** Use `trust-but-verify` out of the box with a single coding agent (such as Codex-only or Claude Code-only) across 16 structured review **Lenses**. When you have additional agent CLIs installed (`codex`, `claude`, `opencode`, `agy`, `grok`, `kimi`, `mcode`), it upgrades to parallel **Multi-Agent Verify**, dispatching external CLIs in **Cold review** and running **Host-grounding** against local source before reporting.
+**See the evidence behind each code review.** `trust-but-verify` is a read-only skill that shows what was inspected, which claims hold up locally and what evidence is missing. It compares SHA-256 workspace snapshots before and after review.
 
-> Single-agent review out of the box; cross-model verification (**Claude Code builds + Codex reviews**, **Codex builds + Claude reviews**, or multi-CLI cross-checks) whenever extra CLIs are available.
+One agent is enough for a local review. Name other CLIs for independent reviews. On a first review with other CLIs available and no preference specified, the Host asks you to choose between local and external review.
 
 ![trust-but-verify overview](assets/architecture.svg)
 
 ## What It Solves
 
-- **16 named Lenses across 4 dimensions**: Reviews cover Core Engineering (`code-review`, `security`, `web-ui`, `architecture`), Critical Thinking (`first-principles`, `alternatives`, `reframe`, `ripple`, `cross-domain`, `adversarial`, `cognitive`), Engineering Governance (`archaeology`, `pr-velocity`, `rework-retro`), and Product Experience (`ux-friction`, `motion`). The four Core Engineering Lenses also read installed local upstream skills live, falling back to built-in baselines when absent.
-- **Zero lock-in from single-agent to multi-agent**: Works immediately inside one Host agent with zero extra CLIs and zero hardcoded models. Installing additional Reviewer CLIs unlocks anti-same-source cross-model reviews, `Consensus` / `Unique (<cli>)` convergence, and same-session `Follow-up` debates.
+- **Choose the review focus.** Name any of the [16 Lenses](docs/lenses.md) or let the Host select them for code, design, product experience or repository history.
+- **Independent reviews.** Choose from `codex`, `claude`, `opencode`, `agy`, `grok`, `kimi` and `mcode`. Shared findings are merged by root cause and retain their sources.
 - **Pre/post zero-write gate**: A pure Python 3.9+ standard-library runner compares SHA-256 snapshots of Git `HEAD`, `status`, staged/unstaged diffs, `show-ref`, and untracked files before and after every review. Any post-run drift halts immediately with exit code `3`.
-- **Host-grounding with `Refuted claims`**: Before emitting the report, your Host agent verifies every `P0`, `P1`, and core logic, security, or architecture claim against local `path:line`, moving disproved claims into a dedicated `Refuted claims` table with one-line counter-evidence.
+- **Separate confirmed defects from open questions.** The Host checks every `P0`, `P1` and core logic, security or architecture claim. It records counter-evidence for refutations and marks unresolved checks `Inconclusive`. Only `Host-Verified` defects count toward totals and authorized fixes.
 
 ## Quick Start
 
@@ -61,7 +61,10 @@ Sample report excerpt (fixed English status tokens stay greppable in any languag
 ## Verified Findings
 
 ### F01 `[P1]` Reject symlink escape before reading diff attachment
-- **Lens / Source**: `security` · `codex` (`Unique (codex)`) · **`Host-Verified`**
+- **Lens / Source**: `security` · `codex` · **`Host-Verified`**
+
+## Unresolved claims
+- `Inconclusive` · `ripple` · A duplicate charge on retry depends on server-side deduplication. Check the API contract.
 
 ## Refuted claims
 | Reviewer | Lens | Claim | Local Counter-Evidence |
@@ -77,6 +80,7 @@ Sample report excerpt (fixed English status tokens stay greppable in any languag
 | **[Architecture, Safety & Configuration](docs/architecture.md)** | Two execution modes, 3-layer split, 6-step lifecycle, repo layout, 4 verification guardrails, supported hosts, 7 Reviewer CLIs, and optional `~/.config/trust-but-verify/config.json` |
 | **[Security Policy](SECURITY.md)** | Exact trust boundaries, secret scrubbing, and what the SHA-256 baseline excludes |
 | **[Contributing & Testing](CONTRIBUTING.md)** | Local Python 3.9–3.14 test commands, Ruff checks, and adapter contribution rules |
+| **[Review quality comparison](tests/evaluation/README.md)** | Reproducible cases for comparing native, local and multi-CLI reviews |
 | **[Glossary](GLOSSARY.md)** & **[Changelog](CHANGELOG.md)** | Canonical domain terms and release history |
 
 ## License

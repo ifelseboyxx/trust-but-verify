@@ -9,24 +9,24 @@ Prompt-only review skills ask an LLM to remember safety flags, parse raw CLI log
 | Execution mode | When it runs | How it executes | What it covers |
 | :--- | :--- | :--- | :--- |
 | **Local Mode** (`local-subagent` or `local-inline`) | You only have your Host agent (for example, Codex-only or Claude Code-only), or you ask for a local review | Runs directly as a read-only review skill inside your Host agent (prefers a fresh read-only native subagent for Cold-review separation, otherwise inline read-only), gated by `audit_runner.py prepare` and `verify` | All 16 Lenses, live upstream skill composition, pre/post SHA-256 Zero-write baseline, local `path:line` evidence, and honest `local-*` Provenance |
-| **Multi-Agent Verify** (`cross-agent`) | One or more non-self Reviewer CLIs are installed or named explicitly | Dispatches external tool-using Reviewer CLIs in parallel read-only Cold review via `audit_runner.py run`, then runs full Host-grounding locally | Everything above plus cross-model anti-same-source independence, multi-CLI `Consensus` / `Unique (<cli>)` convergence, `Refuted claims` archival, and same-session `Follow-up` |
+| **Multi-Agent Verify** (`cross-agent`) | You name or select external Reviewers | Dispatches external tool-using Reviewer CLIs in parallel read-only Cold review via `audit_runner.py run`, then runs full Host-grounding locally | Everything above plus cross-model anti-same-source independence, multi-CLI `Consensus` / `Unique (<cli>)` convergence, `Refuted claims` archival, and same-session `Follow-up` |
 
-Single-agent users never get forced into spawning nested copies of their own CLI. Multi-agent verification activates only when you want cross-model checks and have another CLI installed.
+Local mode runs inside the Host. On a first review with other CLIs available and no preference specified, the Host offers local and external options.
 
 ## Three-Layer Split
 
 1. **Layer 1: Skill Control Plane (`SKILL.md` + 6 `references/*.md`, run by the Host agent)**
    The Host agent owns semantic judgment. It infers review scope, picks Local vs Multi-Agent mode, routes across 16 Lenses, reads locally installed upstream skills live, and writes scoped Briefs. After execution, it verifies claims against local source and writes the final report in your **Output language**.
 2. **Layer 2: Deterministic Python Runner (`scripts/*.py`, pure Python 3.9+ stdlib)**
-   Thirteen focused modules (`<= 500` lines each) own every repeatable guardrail. `probe` inspects installed CLIs and local configs read-only; `prepare` writes filtered `diff.patch` and captures the pre-run SHA-256 snapshot bound to `<repo_root>`; `run` handles parallel external dispatch, per-CLI isolation, secret stripping, bounded stream parsing, `opencode` plugin-model passthrough, and fail-closed post-run SHA-256 checks; `verify` runs the same post-run SHA-256 gate and cleanup for Local Mode; `cleanup` deletes owner-marked temp folders safely.
+   Thirteen focused modules (`<= 500` lines each) own every repeatable guardrail. `probe` inspects installed CLIs and local configs read-only; `prepare` optionally writes a filtered `diff.patch` and captures the pre-run SHA-256 snapshot bound to `<repo_root>`; `run` handles parallel external dispatch, per-CLI isolation, secret stripping, bounded stream parsing, `opencode` plugin-model passthrough, and fail-closed post-run SHA-256 checks; `verify` runs the same post-run SHA-256 gate and cleanup for Local Mode; `cleanup` deletes owner-marked temp folders safely.
 3. **Layer 3: Review Execution Plane (Local Mode or 7 External Reviewer CLIs)**
-   In Local Mode, your Host agent (or its fresh read-only subagent) inspects `diff.patch` and `<repo_root>` read-only. In Multi-Agent Mode, external CLIs execute each Batch in parallel against `<repo_root>`, reading surrounding callers, configs, and `git log` to emit structured `### Lens: <id>` evidence anchored to `path:line` or `commit <sha>`.
+   Local and external reviews read the patch first when available, otherwise they inspect the named targets directly. The Host puts Git or PR evidence in the relevant Briefs so Reviewers without shell access can inspect the same sample.
 
 ## Six-Step Lifecycle
 
 1. **Lock inputs**: Infer scope via a 4-tier rule (explicit target -> targets just discussed/edited -> uncommitted working tree -> branch diff), lock **Output language**, and choose **Execution mode** (direct Local Mode when no other CLI is installed or requested; direct Multi-Agent dispatch when Reviewers are named; single confirmation otherwise).
 2. **Route Lenses & compose skills**: Auto-route by scenario or honor named Lenses, load only the matching `references/lenses-*.md` file(s), resolve installed local upstream skills live, and batch within each Reviewer's `Lens budget` (1–4 standard; 1–2 for a **Slow reviewer**).
-3. **Prepare isolated workspace**: Run `audit_runner.py prepare` to create `$TMPDIR/trust-but-verify-*` with an ownership marker, filtered `diff.patch`, pre-run `baseline.json`, Briefs, and (in Multi-Agent Mode) `jobs.json`.
+3. **Prepare isolated workspace**: Run `audit_runner.py prepare` to create `$TMPDIR/trust-but-verify-*` with an ownership marker, optional `diff.patch` and pre-run `baseline.json`. Then gather any required Git or PR evidence and write Briefs and (in Multi-Agent Mode) `jobs.json`. If no Batch has enough evidence, run `verify` before stopping.
 4. **Execute & gate zero writes**: Emit a concise dispatch line, then run `audit_runner.py run` (Multi-Agent Mode) or execute locally and close with `audit_runner.py verify` (Local Mode). Any mutation or baseline error halts on exit code `3` (`DIRTY`).
 5. **Ground & converge**: Check `P0`/`P1` and core claims against local source, merge multi-Reviewer duplicates into `Consensus` / `Unique (<cli>)`, and archive disproved claims under `Refuted claims`.
 6. **Report & handoff**: Output the grounded report in **Output language** (preserving fixed English machine tokens and honest `Execution mode` Provenance) and leave `<repo_root>` read-only unless your triggering message explicitly authorized fixes after reporting.
@@ -48,23 +48,27 @@ Any post-run hash change or baseline capture failure halts immediately with exit
 ### 02. Perspective Isolation (`Cold review` & Consensus)
 
 - **In Local Mode**: When your Host supports isolated read-only subagents (`local-subagent`), reviews run in a fresh context separated from the editing chat; when running `local-inline`, Provenance states single-model inline scope honestly.
-- **In Multi-Agent Verify**: Anti-same-source routing recommends a different CLI family first (Claude Code -> `codex`; Codex -> `claude`, fallback `agy`). Each round starts a fresh **Cold review** session (round 2+ injects only concise `Prior Decisions / Wontfix`). With two or more Reviewers, duplicate root causes merge into **`Consensus`** while single-CLI findings stay **`Unique (<cli>)`**, with optional same-session **`Follow-up`** on an unchanged repo.
+- **In Multi-Agent Verify**: Anti-same-source routing recommends a different CLI family first (Claude Code -> `codex`; Codex -> `claude`, fallback `agy`). Each Cold review starts a fresh **Cold review** session (round 2+ injects only concise `Prior Decisions / Wontfix`). With two or more Reviewers, duplicate root causes merge into **`Consensus`** while single-CLI findings stay **`Unique (<cli>)`**, with optional same-session **`Follow-up`** on an unchanged repo.
+
+For a Follow-up, the Host passes the previous clean `baseline.digest` as `previous_digest`. It must match the new `prepare` result’s `digest`. The runner checks the workspace again before dispatch. A missing or different digest calls for a fresh Cold review. With matching digests but no session ID, use a targeted Brief.
 
 ### 03. Claim Accuracy (`Host-grounding`)
 
 Before emitting the final report, the **Host agent** checks local `path:line`, symbols, and read-only command output for every `P0`, `P1`, and core logic, security, or architecture claim:
 
 - Verified findings receive **`Host-Verified`**.
-- Unchecked `P2` items stay honestly labeled **`External-Unverified`**.
+- Checked claims with insufficient evidence are **`Inconclusive`**. Record what is missing and how to resolve it. Unchecked non-core `P2` claims remain **`External-Unverified`**. Both stay outside confirmed defect totals and fixes.
 - Disproved claims move into a dedicated **`Refuted claims`** table with exact one-line counter-evidence, keeping the Reviewer's original quote verbatim when it replied in another language.
 
 ### 04. Execution Provenance
 
 Every report opens with `Execution mode` (`cross-agent`, `local-subagent`, or `local-inline`) plus parsed CLI version, `session_id`, `model`, `effort`, duration, steps/tool counts, and token usage. Model and effort follow a five-level source chain (`parsed > explicit > user config > local config > CLI default`) so missing values are never fabricated. Timeouts (`timeout_partial`), retries, salvage rounds, dropped Lenses (`missing_lenses`), and offline fallbacks (`Lens Fallback`) appear right beneath Provenance.
 
+For Cold reviews, `success` describes execution. Each Lens needs an inspected scope and either `No findings` or complete findings with location, problem, evidence, target state and verification. Missing or incomplete sections appear in `missing_lenses`. The Host checks the evidence and each Lens’s exit criteria. Follow-ups use direct verdicts.
+
 ## Repository Layout & Progressive Disclosure
 
-The installed distribution lives entirely inside `skills/trust-but-verify/` and carries zero tests, zero Node files, and zero third-party packages. `SKILL.md` stays compact (~12 KB) by disclosing adapter contracts, templates, and Lens criteria behind branch-specific pointers under `references/`:
+The installed distribution lives entirely inside `skills/trust-but-verify/` and carries zero tests, zero Node files, and zero third-party packages. `SKILL.md` stays compact by disclosing adapter contracts, templates, and Lens criteria behind branch-specific pointers under `references/`:
 
 ```text
 trust-but-verify/
@@ -126,6 +130,8 @@ trust-but-verify/
 | `mcode` (`minimax`) | Experimental | Prompt guard + post-run SHA-256 Zero-write baseline only (cannot block writes upfront) | 1–4 |
 
 ## Optional Local Config
+
+`lens_budget` sets a ceiling per Batch (1–8). The effective budget is the lower of this value and the model cap (four normally, two for slow models). `probe` reports the effective budget for the default model.
 
 Everything works with zero configuration. To customize personal Multi-Agent review defaults (such as keeping interactive Codex on `medium` while running reviews on `high`, defining short model aliases, or capping slow router models to 2 Lenses), create `~/.config/trust-but-verify/config.json`. Keep API keys out of this file:
 

@@ -136,7 +136,7 @@ with open({str(calls_log)!r}, "a", encoding="utf-8") as fh:
 if "-s" in args:
     print(json.dumps({{
         "type": "text", "sessionID": "ses_perm1",
-        "part": {{"text": "### Lens: code-review\\nNo findings"}},
+        "part": {{"text": "### Lens: code-review\\nInspected scope: src.py\\nNo findings"}},
     }}), flush=True)
     print(json.dumps({{
         "type": "step_finish", "sessionID": "ses_perm1",

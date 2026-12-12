@@ -41,6 +41,45 @@ def _init_git(repo: Path) -> None:
 
 
 class AdapterHardeningTests(unittest.TestCase):
+    def test_partial_follow_up_uses_evidence_instead_of_lens_sections(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            req = adapters.AdapterRequest(
+                job_id="followup",
+                cli="agy",
+                repo_root=root,
+                work_dir=root,
+                resume_session="s1",
+                followup_text="Recheck F01",
+                lenses=["ripple"],
+            )
+            for answer, missing in (
+                ("Retract F01. See a.py:1.", []),
+                ("确认，见 `src/订单.py:12`。", []),
+                ("Confirmed at src/main.py:12:34", []),
+                ("Confirmed at Makefile:8", []),
+                ("撤回，参见commit 1234567。", []),
+                ("撤回，参见 commit `abcdef123`。", []),
+                ("Inconclusive: 缺少上游契约", []),
+                ("结论为Inconclusive，缺少上游契约", []),
+                ("Checking since 10:30", ["ripple"]),
+                ("已检查到10:30，还在看。", ["ripple"]),
+                ("ETA:10:30", ["ripple"]),
+                ("Still checking http://localhost:8080", ["ripple"]),
+                ("Checking https://example.org:8080/", ["ripple"]),
+                ("Progress:1/3", ["ripple"]),
+                ("Inconclusive", ["ripple"]),
+            ):
+                raw = {"status": "timeout_partial", "report": answer, "exit_code": 124}
+                with (
+                    mock.patch("registry.resolve_binary", return_value="/fake/agy"),
+                    mock.patch.dict(adapters.DISPATCH, {"agy": mock.Mock(return_value=raw)}),
+                ):
+                    result = adapters.run_adapter(req, cfg={}, local_defaults=("", "", None))
+                self.assertEqual(result["status"], "timeout_partial")
+                with self.subTest(answer=answer):
+                    self.assertEqual(result["missing_lenses"], missing)
+
     def test_timeout_partial_missing_lenses_budget_gate_kimi_resume_and_dispatch(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -66,7 +105,7 @@ if "--agent-file" in args and "-S" in args:
     sys.exit(2)
 with open({str(kimi_log)!r}, "a", encoding="utf-8") as fh:
     fh.write(json.dumps(args) + "\\n")
-print(json.dumps({{"role": "assistant", "content": "### Lens: code-review\\nNo findings"}}))
+print(json.dumps({{"role": "assistant", "content": "### Lens: code-review\\nInspected scope: src.py\\nNo findings"}}))
 """,
             )
 
@@ -81,7 +120,7 @@ if args == ["--version"]:
 if args and args[0] == "sandbox":
     print("sandbox_apply: Operation not permitted", file=sys.stderr); sys.exit(1)
 out_idx = args.index("-o") + 1
-pathlib.Path(args[out_idx]).write_text("### Lens: code-review\\nNo findings\\n", encoding="utf-8")
+pathlib.Path(args[out_idx]).write_text("### Lens: code-review\\nInspected scope: src.py\\nNo findings\\n", encoding="utf-8")
 print("OpenAI Codex v0.176.0\\nsession id: cx-cfg\\nmodel: parsed-cx", file=sys.stderr)
 """,
             )
@@ -137,6 +176,8 @@ print("OpenAI Codex v0.176.0\\nsession id: cx-cfg\\nmodel: parsed-cx", file=sys.
                 self.assertEqual(km_res["status"], "success")
                 km_calls = [json.loads(line) for line in kimi_log.read_text(encoding="utf-8").splitlines()]
                 self.assertIn("--agent-file", km_calls[0])
+                profile = Path(km_calls[0][km_calls[0].index("--agent-file") + 1])
+                self.assertNotIn("diff.patch", profile.read_text(encoding="utf-8"))
                 self.assertNotIn("-S", km_calls[0])
                 self.assertIn("-S", km_calls[1])
                 self.assertNotIn("--agent-file", km_calls[1])
@@ -160,7 +201,7 @@ print("OpenAI Codex v0.176.0\\nsession id: cx-cfg\\nmodel: parsed-cx", file=sys.
                 partial_stub = mock.Mock(
                     return_value={
                         "status": "timeout_partial",
-                        "report": "### Lens: code-review\nNo findings",
+                        "report": "### Lens: code-review\nInspected scope: src.py\nNo findings",
                         "anomalies": ["failed with Bearer secret123456789"],
                         "exit_code": 124,
                     }
@@ -256,7 +297,12 @@ print("OpenAI Codex v0.176.0\\nsession id: cx-cfg\\nmodel: parsed-cx", file=sys.
                 self.assertEqual(oc_read.call_count, 1)
 
                 # 2. run_adapter reads opencode.json once and forwards local_cfg to run_opencode.
-                oc_stub = mock.Mock(return_value={"status": "success", "report": "### Lens: code-review\nNo findings"})
+                oc_stub = mock.Mock(
+                    return_value={
+                        "status": "success",
+                        "report": "### Lens: code-review\nInspected scope: src.py\nNo findings",
+                    }
+                )
                 with (
                     mock.patch("opencode_adapter.read_opencode_config", return_value=oc_cfg) as oc_read2,
                     mock.patch("registry.resolve_binary", return_value="/fake/opencode"),

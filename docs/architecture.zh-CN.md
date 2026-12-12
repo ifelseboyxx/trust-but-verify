@@ -9,24 +9,24 @@
 | 执行模式 | 适用场景 | 执行方式 | 覆盖能力 |
 | :--- | :--- | :--- | :--- |
 | **单 Agent 模式**（`local-subagent` 或 `local-inline`） | 本机只有宿主 Agent（例如仅有 Codex 或仅有 Claude Code），或你明确只要本地审查 | 直接当只读审核 Skill 在宿主内运行（支持原生只读子代理时优先派子代理实现冷审隔离，否则内联只读），配合 `audit_runner.py prepare` 与 `verify` 校验零写入 | 全部 16 个透镜、本机上游 Skill 实时组合、运行前后 SHA-256 零写入基线、本地 `path:line` 证据与如实的 `local-*` 溯源 |
-| **多 Agent 交叉验证**（`cross-agent`） | 本机装了至少 1 个与宿主不同的外部审查 CLI，或你在指令里显式点名外部 CLI | 通过 `audit_runner.py run` 并行拉起外部只读 CLI 做独立冷审，再由宿主做完整本地源码核真 | 包含上述全部能力，额外解锁反同源跨模型独立视角、多端 `Consensus` / `Unique (<cli>)` 共识收敛、证伪指控归档与同会话追问 |
+| **多 Agent 交叉验证**（`cross-agent`） | 你点名或确认使用外部审查 CLI | 通过 `audit_runner.py run` 并行拉起外部只读 CLI 做独立冷审，再由宿主做完整本地源码核真 | 包含上述全部能力，额外解锁反同源跨模型独立视角、多端 `Consensus` / `Unique (<cli>)` 共识收敛、证伪指控归档与同会话追问 |
 
-单 Agent 用户不需要嵌套拉起一遍同名 CLI，也不用在 Codex 默认沙箱里折腾子进程提权；装了第二个 CLI 时，多 Agent 交叉验证能力才自动生效。
+单 Agent 模式直接在宿主内运行。如果首次审查时发现其他 CLI，且你没有指定模式，宿主会先提供本地和外部审查选项。
 
 ## 三层职责划分
 
 1. **第 1 层：Skill 控制面（`SKILL.md` + 6 份 `references/*.md`，由宿主 Agent 运行）**
    宿主 Agent 负责语义判断。它先推断审查范围、选定单端或多端执行模式、路由 16 个透镜并实时读取本机上游 Skill，再生成带范围约束的审查 Brief。执行完成后，由它对照本地源码核真，按你的提问语言写出最终报告。
 2. **第 2 层：确定性 Python 执行器（`scripts/*.py`，纯 Python 3.9+ 标准库）**
-   代码拆成 13 个职责单一的小模块（单文件均不超过 500 行），包揽所有必须稳定可复现的护栏。`probe` 只读探测本机 CLI 与配置，`prepare` 产出过滤版 `diff.patch` 与绑定目标仓库的运行前 SHA-256 快照，`run` 负责多端并行派发、只读隔离、凭据剥离、有界流式解析、`opencode` 插件模型透传及 fail-closed 事后 SHA-256 门禁，`verify` 为单 Agent 模式提供同一套事后门禁与清理，`cleanup` 按归属标记安全清理临时目录。
+   代码拆成 13 个职责单一的小模块（单文件均不超过 500 行），包揽所有必须稳定可复现的护栏。`probe` 只读探测本机 CLI 与配置，`prepare` 采集绑定目标仓库的运行前 SHA-256 快照，按需生成 `diff.patch`，`run` 负责多端并行派发、只读隔离、凭据剥离、有界流式解析、`opencode` 插件模型透传及 fail-closed 事后 SHA-256 门禁，`verify` 为单 Agent 模式提供同一套事后门禁与清理，`cleanup` 按归属标记安全清理临时目录。
 3. **第 3 层：审查执行面（单 Agent 本地执行 或 7 个外部审查 CLI）**
-   单 Agent 模式下，宿主 Agent 或其原生只读子代理先读 `diff.patch` 再只读查阅 `<repo_root>`；多 Agent 模式下，外部 CLI 在 `<repo_root>` 上并行跑各个批次，翻看调用方、配置与 `git log`，按 `### Lens: <id>` 输出带 `path:line` 或 `commit <sha>` 证据的结论。
+   本地和外部审查均在有补丁时先读补丁，否则直接检查指定目标。宿主将 Git 或 PR 证据写入相关 Brief，让没有 Shell 权限的审查端也能检查同一批数据。
 
 ## 六步执行流程
 
 1. **锁定输入**：按四级规则推断范围（用户显式指定 -> 当前对话刚改动或讨论的目标 -> 未提交工作区改动 -> 当前分支相对默认分支的 diff），锁定输出语言，并选定执行模式（无其他 CLI 或要求本地审时直接进单 Agent 模式；点名外部 CLI 时直接派发；其余情况按反同源推荐一次确认）。
 2. **透镜路由与 Skill 组合**：按场景自动配透镜或响应点名，只加载命中的 `references/lenses-*.md`，实时读取本机上游 Skill，并按每批透镜预算拆成并行批次（常规 1–4 个，慢路由 CLI 1–2 个）。
-3. **准备隔离工作目录**：运行 `audit_runner.py prepare`，在 `$TMPDIR/trust-but-verify-*` 下写入归属标记、过滤后的 `diff.patch`、运行前 `baseline.json`、审查 Brief 以及（多端模式下的）`jobs.json`。
+3. **准备隔离工作目录**：运行 `audit_runner.py prepare`，在 `$TMPDIR/trust-but-verify-*` 下写入归属标记、可选的 `diff.patch` 和运行前的 `baseline.json`。随后按需收集 Git 或 PR 证据，编写审查 Brief 和多端模式下的 `jobs.json`。如果所有批次都缺少必要证据，先运行 `verify` 再结束。
 4. **执行审查与零写入门禁**：先向用户发一条简洁派发提示，随后多端模式跑 `audit_runner.py run`，单端模式本地只读审查后跑 `audit_runner.py verify`。只要仓库出现改动或采样失败，立刻以退出码 `3`（`DIRTY`）硬停。
 5. **核真与结果收敛**：对照本地源码核查全部 `P0`/`P1` 与核心指控，将多端重复根因合并为 `Consensus` / `Unique (<cli>)`，把证伪指控归档进独立表格。
 6. **输出报告与交接**：按你的输出语言交付报告（保留英文状态标记与如实的执行模式溯源）；除非触发指令明确授权审查后直接修复，否则目标仓库保持只读，交由用户拍板下一步。
@@ -48,23 +48,27 @@
 ### 02. 视角独立与冷审（跨模型共识）
 
 - **单 Agent 模式**：宿主支持原生只读子代理时，优先派全新子代理（`local-subagent`）脱离写码上下文审查；无子代理能力时走内联只读（`local-inline`），并在溯源区如实标明单模型范围。
-- **多 Agent 交叉验证**：反同源优先推荐不同家族的外部 CLI（Claude Code -> `codex`；Codex -> `claude`，未装回退 `agy`）。每轮开启全新独立冷审会话（第 2 轮起只注简短已拍板权衡清单）。两路以上并行审查时，同一根因合并为 **`Consensus`**，单端独报标为 **`Unique (<cli>)`**，仓库未改时还可按原 `session_id` 发起同会话追问。
+- **多 Agent 交叉验证**：反同源优先推荐不同家族的外部 CLI（Claude Code -> `codex`；Codex -> `claude`，未装回退 `agy`）。每轮冷审开启全新独立会话（第 2 轮起只注简短已拍板权衡清单）。两路以上并行审查时，同一根因合并为 **`Consensus`**，单端独报标为 **`Unique (<cli>)`**，仓库未改时还可按原 `session_id` 发起同会话追问。
+
+追问时，宿主把上轮 `CLEAN` 结果的 `baseline.digest` 作为 `previous_digest` 传入。它必须与本轮 `prepare` 的 `digest` 一致，派发前还会重新检查工作区。摘要不匹配或缺失时改为冷审。摘要匹配但缺少会话 ID 时，使用针对该问题的 Brief。
 
 ### 03. 指控真实性（宿主本地核真）
 
 输出最终报告前，宿主 Agent 对照本地 `path:line`、符号定义和只读命令输出，逐条核验所有 `P0`、`P1` 以及核心逻辑、安全和架构指控：
 
 - 本地核实通过的缺陷标注 **`Host-Verified`**。
-- 未抽查的 `P2` 如实标注 **`External-Unverified`**。
+- 核查后证据不足的指控标为 **`Inconclusive`**，说明缺什么证据以及如何验证。未核查的非核心 `P2` 标为 **`External-Unverified`**。两类均不计入已确认缺陷或修复范围。
 - 被本地源码证伪的外部指控单独归入证伪表格，每条附一行本地反证；若外部 CLI 用其他语言回复，保留其指控原文。
 
 ### 04. 执行过程与覆盖溯源
 
 每份报告开头都会写明执行模式（`cross-agent`、`local-subagent` 或 `local-inline`），多端模式下直接从输出流解析实际 CLI 版本、`session_id`、模型名、推理档位、耗时、步数与工具调用数、Token 用量。模型与档位严格按五级来源链填充（`parsed > explicit > user config > local config > CLI default`），绝不靠猜。超时截断（`timeout_partial`）、重试、补救轮次、漏审透镜（`missing_lenses`）与内置基线回退（`Lens Fallback`）都会紧贴溯源表下方逐条列清。
 
+冷审时，`success` 只表示调用成功。每个透镜都要列出检查范围，并给出 `No findings` 或包含位置、问题、证据、目标状态和验证方法的完整发现。缺少这些内容的透镜列入 `missing_lenses`。宿主另行核验实际证据和透镜要求。追问直接核验答复。
+
 ## 目录结构与渐进披露
 
-实际分发安装到用户机器上的内容全部放在 `skills/trust-but-verify/` 目录内，不含测试文件、Node 工具链或第三方包。`SKILL.md` 控制在约 12 KB，把适配器细则、报告模板和透镜准则拆到 `references/` 下按分支按需读取：
+实际分发安装到用户机器上的内容全部放在 `skills/trust-but-verify/` 目录内，不含测试文件、Node 工具链或第三方包。`SKILL.md` 将适配器细则、报告模板和透镜准则拆到 `references/` 下按分支按需读取：
 
 ```text
 trust-but-verify/
@@ -75,7 +79,7 @@ trust-but-verify/
 │   ├── agents/openai.yaml        # Codex 界面元数据与手动触发策略
 │   ├── references/               # 按分支与命中透镜按需加载的参考文档
 │   │   ├── cli-adapters.md       # 7 个审查 CLI 能力、深度映射、配置与 jobs.json 契约
-│   │   ├── report-format.md      # 冷审 Brief、同会话追问 Brief 与最终报告模板
+│   │   ├── report-format.md      # 冷审 Brief、无会话追问 Brief 与最终报告模板
 │   │   ├── lenses-upstream.md    # 基础工程 4 透镜（本机上游 Skill + 离线基线）
 │   │   ├── lenses-critique.md    # 批判性思维 7 透镜
 │   │   ├── lenses-audit.md       # 工程治理与复盘 3 透镜
@@ -126,6 +130,8 @@ trust-but-verify/
 | `mcode`（`minimax`） | 实验性 | 仅提示词约束 + 事后 SHA-256 零写入基线校验（无法事前拦截写操作） | 1–4 |
 
 ## 可选本机配置
+
+`lens_budget` 是每批透镜数的上限（可填 1–8）。执行器取配置值与模型上限中的较小值，普通模型最多 4 个，慢模型最多 2 个。`probe` 返回默认模型的实际预算。
 
 开箱即用，无需任何配置。如果你在多 Agent 模式下想给审查设一套独立的个人默认值（比如平时写代码让 Codex 保持 `medium`，跑审查时默认走 `high`，或者配几个模型短别名、把慢模型限制到 2 个透镜），可以在 `~/.config/trust-but-verify/config.json` 创建可选配置文件。不要在这里放 API Key：
 

@@ -298,7 +298,11 @@ sys.stdout.flush()
             brief.write_text("# Brief\n", encoding="utf-8")
             for bad_field in ({"model": ["x"]}, {"effort": 123}, {"title": {"k": "v"}}):
                 jobs = work / "jobs.json"
-                jobs.write_text(json.dumps([{"id": "j1", "cli": "grok", "brief_path": str(brief), **bad_field}]))
+                jobs.write_text(
+                    json.dumps(
+                        [{"id": "j1", "lenses": ["code-review"], "cli": "grok", "brief_path": str(brief), **bad_field}]
+                    )
+                )
                 with self.assertRaises(ValueError):
                     audit_runner._load_jobs(jobs, repo, work)
 
