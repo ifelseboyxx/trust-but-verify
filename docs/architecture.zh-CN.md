@@ -11,7 +11,9 @@
 | **单 Agent 模式**（`local-subagent` 或 `local-inline`） | 默认模式，即使本机已安装其他 CLI | 直接当只读审核 Skill 在宿主内运行（支持原生只读子代理时优先派子代理实现冷审隔离，否则内联只读），配合 `audit_runner.py prepare` 与 `verify` 校验零写入 | 全部 16 个透镜、本机上游 Skill 实时组合、运行前后 SHA-256 零写入基线、本地 `path:line` 证据与如实的 `local-*` 溯源 |
 | **多 Agent 交叉验证**（`cross-agent`） | 你点名审查端或要求外部审查 | 通过 `audit_runner.py run` 并行拉起外部只读 CLI 做独立冷审，再由宿主做完整本地源码核真 | 包含上述全部能力，额外解锁反同源跨模型独立视角、多端 `Consensus` / `Unique (<cli>)` 共识收敛、证伪指控归档与同会话追问 |
 
-如果嵌套沙箱阻止 Codex 启动，宿主默认把受影响的批次转到本地审查，保留原范围和透镜，并在报告中注明缺少 Codex 独立审查。其他指定的审查端继续执行。如果你要求只用 Codex，宿主会直接报告失败，不替换审查端。两种情况都无需确认沙箱处理方式。
+如果嵌套沙箱阻止 Codex 执行 shell 命令，审查仍采用 `cross-agent` 模式。执行器默认禁用 shell 命令，保留 `--sandbox read-only`，通过标准输入传入审查 Brief、补丁（如有）和相关源码片段。Codex 沿用你指定的模型和推理档位，无需确认沙箱处理方式。
+
+此时 Codex 只能依据收到的材料审查。宿主会注明未覆盖的内容，并对照本地源码核实发现。如果 Codex 调用失败，其他指定的审查端继续执行。宿主会报告失败，只有你明确允许时才改为本地审查。
 
 ## 三层职责划分
 
@@ -20,7 +22,7 @@
 2. **第 2 层：确定性 Python 执行器（`scripts/*.py`，纯 Python 3.9+ 标准库）**
    代码拆成 13 个职责单一的小模块（单文件均不超过 500 行），包揽所有必须稳定可复现的护栏。`probe` 只读探测本机 CLI 与配置，`prepare` 采集绑定目标仓库的运行前 SHA-256 快照，按需生成 `diff.patch`，`run` 负责多端并行派发、只读隔离、凭据剥离、有界流式解析、`opencode` 插件模型透传及 fail-closed 事后 SHA-256 门禁，`verify` 为单 Agent 模式提供同一套事后门禁与清理，`cleanup` 按归属标记安全清理临时目录。
 3. **第 3 层：审查执行面（单 Agent 本地执行 或 7 个外部审查 CLI）**
-   本地和外部审查均在有补丁时先读补丁，否则直接检查指定目标。宿主将 Git 或 PR 证据写入相关 Brief，让没有 Shell 权限的审查端也能检查同一批数据。
+   有补丁时优先审查补丁。对于无法执行 shell 命令的审查端，宿主会在 Brief 中附上审查范围内的源码片段和相关 Git 或 PR 证据。
 
 ## 六步执行流程
 
@@ -121,7 +123,7 @@ trust-but-verify/
 
 | 审查 CLI（别名） | 档位 | 只读保障机制 | 透镜预算 |
 | :--- | :--- | :--- | :---: |
-| `codex` | 正式 | 原生 `--sandbox read-only`。嵌套沙箱受阻时默认转到本地审查，除非你要求只用 Codex 或明确允许降低沙箱限制 | 1–4 |
+| `codex` | 正式 | 原生 `--sandbox read-only`。如果嵌套沙箱阻止执行 shell 命令，Codex 默认审查通过标准输入收到的材料。 | 1–4 |
 | `claude` | 正式 | `--tools "Read,Grep,Glob"` + `--permission-mode plan` + `--strict-mcp-config` | 1–4 |
 | `opencode` | 正式 | `--pure --agent plan`，禁用写/bash/MCP、隔离附件目录，通过 `opencode models --verbose` 通用透传插件注册模型 | 1–4 |
 | `agy` | 正式 | `--mode plan --disable-slash-commands`，禁用写/联网/子代理/`mcp(*)`，只读命令白名单正则 | 1–4 |
@@ -133,7 +135,7 @@ trust-but-verify/
 
 `lens_budget` 是每批透镜数的上限（可填 1–8）。执行器取配置值与模型上限中的较小值，普通模型最多 4 个，慢模型最多 2 个。`probe` 返回默认模型的实际预算。
 
-如果嵌套沙箱阻止 Codex 启动，你可以明确允许 Codex 关闭自身的写入保护。将本机配置中的 `reviewers.codex.allow_nested_sandbox_fallback` 设为 `true`，或仅在单次任务中将 `allow_nested_sandbox_fallback` 设为 `true`。如果外层沙箱允许写入，SHA-256 校验只能在运行结束后检测改动。
+如果嵌套沙箱阻止执行 shell 命令，你可以明确允许 Codex 关闭自身的写入保护来运行 shell 命令。将本机配置中的 `reviewers.codex.allow_nested_sandbox_fallback` 设为 `true`，或仅在单次任务中将 `allow_nested_sandbox_fallback` 设为 `true`。如果外层沙箱允许写入，SHA-256 校验只能在运行结束后检测改动。
 
 开箱即用，无需任何配置。如果你在多 Agent 模式下想给审查设一套独立的个人默认值（比如平时写代码让 Codex 保持 `medium`，跑审查时默认走 `high`，或者配几个模型短别名、把慢模型限制到 2 个透镜），可以在 `~/.config/trust-but-verify/config.json` 创建可选配置文件。不要在这里放 API Key：
 
