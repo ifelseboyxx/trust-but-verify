@@ -60,8 +60,8 @@
   <text x="380" y="200" class="g-item">单 Agent 优先独立只读子代理</text>
   <text x="380" y="216" class="g-item">脱离写码上下文冷审</text>
   <circle cx="370" cy="242" r="2.6" fill="#5b46f6"/>
-  <text x="380" y="246" class="g-item">多 Agent 反同源优先推荐</text>
-  <text x="380" y="262" class="g-item">跨家族外部审查 CLI</text>
+  <text x="380" y="246" class="g-item">外部审查优先选用</text>
+  <text x="380" y="262" class="g-item">与宿主不同家族的 CLI</text>
   <circle cx="370" cy="288" r="2.6" fill="#5b46f6"/>
   <text x="380" y="292" class="g-item">每轮全新会话，第 2 轮仅注</text>
   <text x="380" y="308" class="g-item">已拍板权衡避免锚定偏见</text>

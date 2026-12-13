@@ -9,7 +9,9 @@ from typing import Any
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 CODEX_SANDBOX_INIT_RE = re.compile(
-    r"sandbox_apply|seatbelt|sandbox-exec[^\n]*Operation not permitted|bwrap:|landlock",
+    r"\bsandbox_apply:|\bsandbox-exec[^\n]*Operation not permitted|\bbwrap: "
+    r"|\b(?:seatbelt|landlock)\b[^\n]*(?:failed|denied|not permitted|not supported|unavailable)"
+    r"|\bfailed to (?:initialize|apply|enable) (?:seatbelt|landlock)\b",
     re.IGNORECASE,
 )
 SESSION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$")
@@ -109,12 +111,7 @@ def extract_json_object(text: str) -> dict[str, Any]:
     return last_obj
 
 
-def parse_codex_output(
-    exit_code: int,
-    timed_out: bool,
-    stderr_text: str,
-    out_md_text: str,
-) -> dict[str, Any]:
+def parse_codex_output(exit_code: int, timed_out: bool, stderr_text: str, out_md_text: str) -> dict[str, Any]:
     clean_err = strip_ansi(stderr_text)
     version_m = re.search(r"^(OpenAI Codex v\S+)", clean_err, re.MULTILINE)
     sid_m = re.search(r"^session id:\s*(\S+)", clean_err, re.MULTILINE)
@@ -141,7 +138,7 @@ def parse_codex_output(
     elif exit_code != 0 and status == "failed":
         anomalies.append(f"codex exited with code {exit_code}")
 
-    return {
+    result = {
         "status": status,
         "version": version_m.group(1) if version_m else "",
         "session_id": sanitize_session_id(sid_m.group(1) if sid_m else ""),
@@ -151,6 +148,9 @@ def parse_codex_output(
         "report": report,
         "anomalies": anomalies,
     }
+    if sandbox_blocked and status == "failed" and not report:
+        result["nested_sandbox_blocked"] = True
+    return result
 
 
 def parse_claude_stream(exit_code: int, timed_out: bool, stream_path: Path) -> dict[str, Any]:

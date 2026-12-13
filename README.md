@@ -7,7 +7,7 @@ English | [简体中文](README.zh-CN.md)
 
 **See the evidence behind each code review.** `trust-but-verify` is a read-only skill that shows what was inspected, which claims hold up locally and what evidence is missing. It compares SHA-256 workspace snapshots before and after review.
 
-One agent is enough for a local review. Name other CLIs for independent reviews. On a first review with other CLIs available and no preference specified, the Host asks you to choose between local and external review.
+Reviews run locally by default, even when other CLIs are installed. For an independent review, name a CLI or ask the Host to choose an external Reviewer.
 
 ![trust-but-verify overview](assets/architecture.svg)
 
@@ -46,6 +46,8 @@ Invoke the skill manually in any language; report headings, prose, and external 
 /trust-but-verify first-principles and adversarial review on docs/rfc-auth.md
 /trust-but-verify deep security and ripple review with codex and claude
 ```
+
+If a nested sandbox blocks Codex, the Host defaults to a local review of the same scope and Lenses without waiting for confirmation. The report flags the missing Codex review. Say `use Codex only` to get a failure report instead.
 
 Sample report excerpt (fixed English status tokens stay greppable in any language):
 

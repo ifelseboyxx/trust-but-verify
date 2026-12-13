@@ -8,10 +8,10 @@
 
 | 执行模式 | 适用场景 | 执行方式 | 覆盖能力 |
 | :--- | :--- | :--- | :--- |
-| **单 Agent 模式**（`local-subagent` 或 `local-inline`） | 本机只有宿主 Agent（例如仅有 Codex 或仅有 Claude Code），或你明确只要本地审查 | 直接当只读审核 Skill 在宿主内运行（支持原生只读子代理时优先派子代理实现冷审隔离，否则内联只读），配合 `audit_runner.py prepare` 与 `verify` 校验零写入 | 全部 16 个透镜、本机上游 Skill 实时组合、运行前后 SHA-256 零写入基线、本地 `path:line` 证据与如实的 `local-*` 溯源 |
-| **多 Agent 交叉验证**（`cross-agent`） | 你点名或确认使用外部审查 CLI | 通过 `audit_runner.py run` 并行拉起外部只读 CLI 做独立冷审，再由宿主做完整本地源码核真 | 包含上述全部能力，额外解锁反同源跨模型独立视角、多端 `Consensus` / `Unique (<cli>)` 共识收敛、证伪指控归档与同会话追问 |
+| **单 Agent 模式**（`local-subagent` 或 `local-inline`） | 默认模式，即使本机已安装其他 CLI | 直接当只读审核 Skill 在宿主内运行（支持原生只读子代理时优先派子代理实现冷审隔离，否则内联只读），配合 `audit_runner.py prepare` 与 `verify` 校验零写入 | 全部 16 个透镜、本机上游 Skill 实时组合、运行前后 SHA-256 零写入基线、本地 `path:line` 证据与如实的 `local-*` 溯源 |
+| **多 Agent 交叉验证**（`cross-agent`） | 你点名审查端或要求外部审查 | 通过 `audit_runner.py run` 并行拉起外部只读 CLI 做独立冷审，再由宿主做完整本地源码核真 | 包含上述全部能力，额外解锁反同源跨模型独立视角、多端 `Consensus` / `Unique (<cli>)` 共识收敛、证伪指控归档与同会话追问 |
 
-单 Agent 模式直接在宿主内运行。如果首次审查时发现其他 CLI，且你没有指定模式，宿主会先提供本地和外部审查选项。
+如果嵌套沙箱阻止 Codex 启动，宿主默认把受影响的批次转到本地审查，保留原范围和透镜，并在报告中注明缺少 Codex 独立审查。其他指定的审查端继续执行。如果你要求只用 Codex，宿主会直接报告失败，不替换审查端。两种情况都无需确认沙箱处理方式。
 
 ## 三层职责划分
 
@@ -24,7 +24,7 @@
 
 ## 六步执行流程
 
-1. **锁定输入**：按四级规则推断范围（用户显式指定 -> 当前对话刚改动或讨论的目标 -> 未提交工作区改动 -> 当前分支相对默认分支的 diff），锁定输出语言，并选定执行模式（无其他 CLI 或要求本地审时直接进单 Agent 模式；点名外部 CLI 时直接派发；其余情况按反同源推荐一次确认）。
+1. **锁定输入**。依次检查你指定的目标、当前对话刚讨论或改动的目标、工作区未提交的改动、当前分支相对默认分支的差异。取首个非空范围，只有四项都为空时才询问范围。宿主确定输出语言，自动选择执行模式。
 2. **透镜路由与 Skill 组合**：按场景自动配透镜或响应点名，只加载命中的 `references/lenses-*.md`，实时读取本机上游 Skill，并按每批透镜预算拆成并行批次（常规 1–4 个，慢路由 CLI 1–2 个）。
 3. **准备隔离工作目录**：运行 `audit_runner.py prepare`，在 `$TMPDIR/trust-but-verify-*` 下写入归属标记、可选的 `diff.patch` 和运行前的 `baseline.json`。随后按需收集 Git 或 PR 证据，编写审查 Brief 和多端模式下的 `jobs.json`。如果所有批次都缺少必要证据，先运行 `verify` 再结束。
 4. **执行审查与零写入门禁**：先向用户发一条简洁派发提示，随后多端模式跑 `audit_runner.py run`，单端模式本地只读审查后跑 `audit_runner.py verify`。只要仓库出现改动或采样失败，立刻以退出码 `3`（`DIRTY`）硬停。
@@ -39,7 +39,7 @@
 
 ### 01. 仓库零写入（SHA-256 基线门禁）
 
-每次审查前后（多端模式走 `prepare` + `run`，单端模式走 `prepare` + `verify`），`audit_runner.py` 都会对 Git `HEAD`、`git status --porcelain -uall`、暂存与未暂存 diff、`git show-ref`（全部分支与标签）、全部已跟踪与未跟踪文件磁盘内容和权限位以及未忽略空目录算一次 SHA-256 摘要（非 Git 目录遍历文件、权限位、软链接与空目录）。多端模式下，每个正式审查 CLI 还会注入只读参数、临时文件严格落在 `$TMPDIR/trust-but-verify-*`，并剥离无关云平台、危险 `GIT_*`、发布与友商凭据。
+每次审查前后（多端模式走 `prepare` + `run`，单端模式走 `prepare` + `verify`），`audit_runner.py` 都会对 Git `HEAD`、`git status --porcelain -uall`、暂存与未暂存 diff、`git show-ref`（全部分支与标签）、全部已跟踪与未跟踪文件磁盘内容和权限位以及未忽略空目录算一次 SHA-256 摘要（非 Git 目录遍历文件、权限位、软链接与空目录）。多端模式下，每个正式审查 CLI 默认使用只读参数、临时文件严格落在 `$TMPDIR/trust-but-verify-*`，并剥离无关云平台、危险 `GIT_*`、发布与友商凭据。
 
 运行结束后只要摘要有任意变化，或者采样本身出错，执行器立刻以退出码 `3`（`DIRTY`）硬停，中断后续汇报。
 
@@ -48,7 +48,7 @@
 ### 02. 视角独立与冷审（跨模型共识）
 
 - **单 Agent 模式**：宿主支持原生只读子代理时，优先派全新子代理（`local-subagent`）脱离写码上下文审查；无子代理能力时走内联只读（`local-inline`），并在溯源区如实标明单模型范围。
-- **多 Agent 交叉验证**：反同源优先推荐不同家族的外部 CLI（Claude Code -> `codex`；Codex -> `claude`，未装回退 `agy`）。每轮冷审开启全新独立会话（第 2 轮起只注简短已拍板权衡清单）。两路以上并行审查时，同一根因合并为 **`Consensus`**，单端独报标为 **`Unique (<cli>)`**，仓库未改时还可按原 `session_id` 发起同会话追问。
+- **多 Agent 交叉验证**。宿主会使用你点名的 CLI。如果你要求外部审查但未点名 CLI，宿主会优先使用 `host_preferred_reviewer` 中可用且与宿主不同的 CLI。未配置或配置不可用时，宿主按下方宿主支持矩阵中的顺序自动选择。每轮冷审开启全新独立会话（第 2 轮起只注简短已拍板权衡清单）。两路以上并行审查时，同一根因合并为 **`Consensus`**，单端独报标为 **`Unique (<cli>)`**，仓库未改时还可按原 `session_id` 发起同会话追问。
 
 追问时，宿主把上轮 `CLEAN` 结果的 `baseline.digest` 作为 `previous_digest` 传入。它必须与本轮 `prepare` 的 `digest` 一致，派发前还会重新检查工作区。摘要不匹配或缺失时改为冷审。摘要匹配但缺少会话 ID 时，使用针对该问题的 Brief。
 
@@ -112,8 +112,8 @@ trust-but-verify/
 
 | 宿主 Agent | v0.1 支持档位 | 安装与调用 | 说明 |
 | :--- | :--- | :--- | :--- |
-| **Claude Code** | 承诺并实测 | `npx skills add`（`/trust-but-verify`）或原生插件（`/trust-but-verify:trust-but-verify`） | 单装即走单 Agent 模式；本机有其他 CLI 时反同源默认首推 `codex` |
-| **Codex** | 承诺并实测 | `npx skills add`（`$trust-but-verify`） | 单装即走单 Agent 模式且无需子进程提权；开启多 Agent 交叉验证（`audit_runner.py run`）时反同源首推 `claude`（未装回退 `agy`），默认 `workspace-write` 沙箱需批准提权 |
+| **Claude Code** | 承诺并实测 | `npx skills add`（`/trust-but-verify`）或原生插件（`/trust-but-verify:trust-but-verify`） | 默认在本地审查。外部审查优先使用已安装的 `codex` |
+| **Codex** | 承诺并实测 | `npx skills add`（`$trust-but-verify`） | 默认在本地审查。外部审查优先使用 `claude`，其次为 `agy` |
 | `agy`、`opencode`、Gemini CLI、Cursor/Grok Build 及其他支持 SKILL.md 与 shell 的 Agent | 文档提及（未实测） | `npx skills add -a <agent>` | 单 Agent 与多 Agent 模式均可使用；Gemini CLI 不识别 `disable-model-invocation`，可能被模型自动触发 |
 | `claude.ai` 网页/桌面端上传、Skills API | 不支持 | — | 无本机 shell 与代码仓工作区，无法跑 `audit_runner.py` 的 SHA-256 零写入校验 |
 
@@ -121,7 +121,7 @@ trust-but-verify/
 
 | 审查 CLI（别名） | 档位 | 只读保障机制 | 透镜预算 |
 | :--- | :--- | :--- | :---: |
-| `codex` | 正式 | 原生 `--sandbox read-only`（嵌套沙箱受阻时默认 fail-closed；优先跳出宿主外层沙箱，或经任务/本机配置显式放行） | 1–4 |
+| `codex` | 正式 | 原生 `--sandbox read-only`。嵌套沙箱受阻时默认转到本地审查，除非你要求只用 Codex 或明确允许降低沙箱限制 | 1–4 |
 | `claude` | 正式 | `--tools "Read,Grep,Glob"` + `--permission-mode plan` + `--strict-mcp-config` | 1–4 |
 | `opencode` | 正式 | `--pure --agent plan`，禁用写/bash/MCP、隔离附件目录，通过 `opencode models --verbose` 通用透传插件注册模型 | 1–4 |
 | `agy` | 正式 | `--mode plan --disable-slash-commands`，禁用写/联网/子代理/`mcp(*)`，只读命令白名单正则 | 1–4 |
@@ -132,6 +132,8 @@ trust-but-verify/
 ## 可选本机配置
 
 `lens_budget` 是每批透镜数的上限（可填 1–8）。执行器取配置值与模型上限中的较小值，普通模型最多 4 个，慢模型最多 2 个。`probe` 返回默认模型的实际预算。
+
+如果嵌套沙箱阻止 Codex 启动，你可以明确允许 Codex 关闭自身的写入保护。将本机配置中的 `reviewers.codex.allow_nested_sandbox_fallback` 设为 `true`，或仅在单次任务中将 `allow_nested_sandbox_fallback` 设为 `true`。如果外层沙箱允许写入，SHA-256 校验只能在运行结束后检测改动。
 
 开箱即用，无需任何配置。如果你在多 Agent 模式下想给审查设一套独立的个人默认值（比如平时写代码让 Codex 保持 `medium`，跑审查时默认走 `high`，或者配几个模型短别名、把慢模型限制到 2 个透镜），可以在 `~/.config/trust-but-verify/config.json` 创建可选配置文件。不要在这里放 API Key：
 

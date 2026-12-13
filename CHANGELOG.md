@@ -4,6 +4,17 @@ All notable changes to `trust-but-verify` are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-13
+
+### Changed
+
+- Reviews default to Local mode without a selection prompt. Request an external review or name a Reviewer to use another CLI.
+- When a nested sandbox blocks Codex, the Host reviews the affected Lenses locally and reports the gap in independent coverage. A Codex-only request fails without substitution. Existing explicit sandbox opt-ins still apply.
+
+### Added
+
+- Failed Codex Batches now report `nested_sandbox_blocked: true` when sandbox initialization blocks execution, even if the initial probe succeeded.
+
 ## [0.2.0] - 2026-12-12
 
 ### Breaking changes

@@ -7,7 +7,7 @@
 
 **让每条审查结论都有据可查。** `trust-but-verify` 是一个只读代码审查 Skill。它会标明检查过哪些文件、哪些问题有本地证据、哪些判断还缺信息，并用 SHA-256 比对审查前后的工作区状态。
 
-只装一个 Agent 就能本地审查。想交叉验证时，可以点名其他 CLI 独立审查。首次审查时，如果检测到其他 CLI 且你没有指定模式，宿主会先让你选择本地或外部审查。
+即使安装了其他 CLI，默认也在本地审查。需要独立审查时，可以直接点名 CLI，也可以让宿主自动选择外部审查端。
 
 ![trust-but-verify 整体架构](assets/architecture.zh-CN.svg)
 
@@ -46,6 +46,8 @@ claude plugin install trust-but-verify@trust-but-verify
 /trust-but-verify 用 first-principles 和 adversarial 审查 docs/rfc-auth.md
 /trust-but-verify 用 codex 和 claude 深度审查安全性和涟漪效应
 ```
+
+如果嵌套沙箱阻止 Codex 启动，宿主默认按原范围和透镜在本地审查，无需等待确认。报告会注明缺少 Codex 独立审查。如果明确要求「只用 Codex」，宿主会直接报告失败。
 
 报告片段示例（英文状态标记在任何语言下保持原样，方便检索）：
 

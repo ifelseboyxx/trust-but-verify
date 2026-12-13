@@ -220,12 +220,8 @@ def _run_codex(
             "notes": ["nested sandbox blocked"],
             "report": "",
             "exit_code": 1,
-            "anomalies": [
-                (
-                    "codex nested sandbox initialization blocked; run audit_runner.py outside the host sandbox "
-                    "for native read-only, or set allow_nested_sandbox_fallback=true explicitly"
-                )
-            ],
+            "nested_sandbox_blocked": True,
+            "anomalies": ["codex could not initialize its read-only sandbox inside the host sandbox"],
         }
     effective_sandbox = "danger-full-access" if blocked else "read-only"
     if blocked:
@@ -467,4 +463,5 @@ def run_adapter(
         anomalies=anomalies,
         report=report,
         salvage=raw.get("salvage"),
+        nested_sandbox_blocked=raw.get("nested_sandbox_blocked"),
     )
