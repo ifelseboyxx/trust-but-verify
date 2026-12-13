@@ -15,7 +15,8 @@ CI verifies the Python 3.9–3.14 test matrix, Ruff lint and format checks, skil
    - Claude Code native plugin (`claude plugin marketplace add ifelseboyxx/trust-but-verify` + `claude plugin install trust-but-verify@trust-but-verify`)
 2. **Committed hosts**:
    - **Claude Code**: invoke `/trust-but-verify` (and `/trust-but-verify:trust-but-verify` via native plugin), confirm `CLEAN` Zero-write baseline and at least one `Host-Verified` finding.
-   - **Codex**: invoke `$trust-but-verify` under default `workspace-write` sandbox, confirm escalation for `audit_runner.py run` succeeds and emits a grounded report with `CLEAN` baseline.
+   - **Codex**: with another Reviewer installed, invoke `$trust-but-verify review my uncommitted changes` on a changed workspace. Check for a local review with a `CLEAN` baseline and no mode prompt.
+   - **Nested sandbox**: in Claude Code with Codex sandbox initialization blocked and no fallback opt-in, request a Codex review of the same changes. Verify local coverage of the requested Lenses, a `CLEAN` baseline and a reported gap for Codex without a prompt or escalation. Repeat with `use Codex only` and check for a failure report without local substitution.
 3. **Reviewers**:
    - Live smoke run on each official Reviewer (`codex`, `claude`, `opencode`, `agy`, `grok`, `kimi`) and probe/smoke check on experimental `mcode`.
    - Record verified versions in the GitHub Release notes (`Tested with` section if desired).

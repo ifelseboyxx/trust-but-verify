@@ -293,6 +293,31 @@ No findings
 [P1"""
         self.assertEqual(parsers.find_missing_lenses(report, ["architecture", "ripple"]), ["architecture", "ripple"])
 
+    def test_codex_sandbox_marker_excludes_timeouts_reports_and_unrelated_errors(self) -> None:
+        blocked = "sandbox_apply: Operation not permitted"
+        for rc, timed_out, stderr, report in (
+            (124, True, blocked, ""),
+            (124, True, blocked, "partial"),
+            (1, False, blocked, "Existing report"),
+            (1, False, "Unknown model", ""),
+            (1, False, "workdir: /tmp/seatbelt\nERROR: Unknown model", ""),
+            (1, False, "Review landlock support\nERROR: Unknown model", ""),
+        ):
+            with self.subTest(rc=rc, stderr=stderr, report=report):
+                result = parsers.parse_codex_output(rc, timed_out, stderr, report)
+                self.assertNotIn("nested_sandbox_blocked", result)
+
+    def test_codex_sandbox_initialization_errors(self) -> None:
+        for diagnostic in (
+            "sandbox-exec: sandbox_apply: Operation not permitted",
+            "bwrap: Creating new namespace failed: Operation not permitted",
+            "Failed to initialize Landlock",
+            "Seatbelt initialization failed",
+        ):
+            with self.subTest(diagnostic=diagnostic):
+                result = parsers.parse_codex_output(1, False, diagnostic, "")
+                self.assertIs(result.get("nested_sandbox_blocked"), True)
+
     def test_parse_codex_and_claude_streams(self) -> None:
         stderr = (
             "OpenAI Codex v0.176.0\n"
@@ -314,6 +339,7 @@ No findings
             "### Lens: security\nNo findings",
         )
         self.assertEqual(self_rev["status"], "success")
+        self.assertNotIn("nested_sandbox_blocked", self_rev)
         self.assertEqual(parsers.parse_codex_output(124, True, stderr, "partial")["status"], "timeout_partial")
 
         with tempfile.TemporaryDirectory() as tmp:

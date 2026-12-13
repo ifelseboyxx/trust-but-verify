@@ -116,6 +116,7 @@ print(json.dumps({{"session_id": "gk-42", "result": "### Lens: ripple\\nInspecte
                     cfg={},
                 )
                 self.assertEqual(cx_blocked["status"], "failed")
+                self.assertIs(cx_blocked.get("nested_sandbox_blocked"), True)
                 self.assertFalse(codex_log.exists())
 
                 # Explicit opt-in runs without hardcoded -m or effort flags.
@@ -132,6 +133,7 @@ print(json.dumps({{"session_id": "gk-42", "result": "### Lens: ripple\\nInspecte
                     cfg={},
                 )
                 self.assertEqual(cx_opt["status"], "success")
+                self.assertNotIn("nested_sandbox_blocked", cx_opt)
                 self.assertEqual(cx_opt["model"], "parsed-codex")
                 self.assertEqual(cx_opt["model_source"], "parsed")
                 cx_args = json.loads(codex_log.read_text(encoding="utf-8"))

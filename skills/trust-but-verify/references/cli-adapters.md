@@ -8,7 +8,7 @@ Read-only flags apply to a single invocation only; global CLI configs stay untou
 
 | Reviewer (alias) | Tier | Read-only mechanism | Lens budget | Default timeout | Notes |
 | :--- | :--- | :--- | :---: | :---: | :--- |
-| `codex` | Official | Native `--sandbox read-only`; fails closed on nested Seatbelt block unless outer Host sandbox is bypassed (preferred) or `allow_nested_sandbox_fallback: true` is set in job or user config | 1–4 | 600s (`xhigh` or >= 3 Lenses: 900s) | Parses actual `model` and `reasoning effort` from stderr; `resume` re-asserts `sandbox_mode`; fallback relies on post-run SHA-256 gate when outer sandbox is writable |
+| `codex` | Official | Native `--sandbox read-only`. On a nested sandbox block, the Host defaults to [Local mode](#nested-sandbox-procedure). | 1–4 | 600s (`xhigh` or >= 3 Lenses: 900s) | Parses actual `model` and `reasoning effort` from stderr. `resume` re-asserts `sandbox_mode`. |
 | `claude` | Official | `--tools "Read,Grep,Glob"` + `--permission-mode plan` + `--strict-mcp-config` (no Bash/Write/Edit, reads a patch when supplied) | 1–4 | 600s (`xhigh`: 900s) | Streams `stream-json --verbose` for real `model`, `usage`, and `timeout_partial`; supports `--resume` |
 | `opencode` | Official | `--pure --agent plan`; denies `edit`/`write`/`bash`/`webfetch`/`websearch`/`task` and local MCPs; restricts `external_directory` to job dir | 1–4 | 600s (+180s tool-free salvage on 0-byte timeout/exit) | Multi-provider router; runs `opencode models <provider> --verbose` to pass plugin-registered model metadata into `--pure` and clamp supported `variants` |
 | `agy` | Official | `--mode plan --disable-slash-commands --settings <path>` denying writes, web, subagents, workflows, and `mcp(*)`; read-only command regex allowlist | 1–4 | 600s (`xhigh`: 900s) | Parses `-<effort>` and `(<effort>)` model suffixes; omits `--effort` when model encodes effort |
@@ -18,12 +18,7 @@ Read-only flags apply to a single invocation only; global CLI configs stay untou
 
 ## 2. Execution Mode Routing, Review Depth, and Provenance
 
-- **Execution mode routing**:
-  - **Multi-agent mode (`cross-agent`, recommended when available)**: Recommend a non-self Reviewer first (never the Host agent's own CLI):
-    - Host is **Codex** -> recommend `claude` first (fallback `agy`).
-    - Host is **Claude Code** or any other CLI (`agy`, `opencode`, `kimi`, `mcode`, `grok`, etc.) -> recommend `codex` first (fallback another installed non-self Reviewer).
-    - Honor `host_preferred_reviewer.<host>` from optional user config first when set to a non-self Reviewer.
-  - **Local mode (`local-subagent` or `local-inline`)**: When `probe` finds no non-self external Reviewer CLI (for example, a Codex-only or Claude-Code-only setup) or the user asks for a local review, run directly inside the Host agent—preferring a fresh read-only native subagent (`local-subagent`) and falling back to inline read-only (`local-inline`), then closing with `audit_runner.py verify` for the SHA-256 Zero-write baseline. Skip spawning a nested copy of the Host's own CLI unless the user explicitly requested it.
+- **Reviewer priority for an explicit external request without a named Reviewer**: Select the first installed non-self Reviewer in this order. Use `host_preferred_reviewer.<host>` first, then `claude` followed by `agy` for a Codex Host, or `codex` for other Hosts. Then use the first remaining non-self Reviewer in the table above. If none is available, report the gap and review locally unless the user forbids substitution. A configured preference alone never initiates external review.
 - **Review depth** (adjusts reasoning effort only, leaving the model unchanged):
   - `light` -> `low`
   - `standard` -> omit effort flag (follow user/local CLI config)
@@ -38,7 +33,17 @@ Read-only flags apply to a single invocation only; global CLI configs stay untou
 
 ### Nested sandbox procedure
 
-When dispatching `codex` from a Host agent whose shell runs inside an outer sandbox (causing `probe` to report `nested_sandbox_blocked: true`), run `audit_runner.py run` outside the Host's outer sandbox first (via the Host's single-command sandbox exemption/escalation) so `codex` executes inside its native `--sandbox read-only`. Only when the outer sandbox cannot be bypassed—and `reviewers.codex.allow_nested_sandbox_fallback` is not enabled in user config—ask once per conversation whether to set `allow_nested_sandbox_fallback: true` (honestly noting that a writable outer sandbox relies on the Brief + post-run SHA-256 gate rather than upfront write blocking) or switch Reviewers, then reuse that decision for the rest of the conversation.
+Apply these rules to Codex and its aliases. Never request a sandbox exemption, prompt for a fallback, or infer permission to weaken isolation from a model or effort selection.
+
+| Signal | Host action |
+| --- | --- |
+| `probe` reports `nested_sandbox_blocked: true` | Skip Codex unless the user explicitly authorized `allow_nested_sandbox_fallback: true` for this Batch or enabled `reviewers.codex.allow_nested_sandbox_fallback` in the loaded config. With that opt-in, dispatch and disclose that Codex uses `danger-full-access` while blocked. The Brief and post-run SHA-256 check cannot prevent writes. |
+| A failed Batch reports `nested_sandbox_blocked: true` | Halt on a dirty baseline. On a clean baseline, skip retries even if the user opted in. |
+
+For a skipped or blocked Batch, keep other Reviewers' results and apply the user's constraints:
+
+- **Substitution allowed by default.** Complete the affected Batches locally via Step 4, Branch B. Preserve scope, evidence and every assigned Lens. For a Follow-up, check the question and prior finding locally without resuming the Codex session. Report the missing independent Codex review.
+- **Substitution forbidden**, for example "Codex only". Report failure and mark the affected Lenses uncovered. If no review can run, clean up any retained clean workspace and stop before fixes.
 
 ## 3. Optional User Config (`~/.config/trust-but-verify/config.json`)
 
@@ -100,4 +105,4 @@ Keep the original Lens IDs for attribution. A successful direct reply needs Host
 
 ### Results
 
-Check `baseline.clean`, `cleaned_up` and `workdir_retained_reason` at the top level. Per Batch, inspect `status`, `anomalies`, `salvage`, `missing_lenses`, and the model and effort with their sources. `success` describes execution. A missing or incomplete Lens section still counts as uncovered.
+Check `baseline.clean`, `cleaned_up` and `workdir_retained_reason` at the top level. A failed Codex Batch can set `nested_sandbox_blocked: true` even when the earlier probe succeeded. The Host performs any local review. Per Batch, inspect `status`, `anomalies`, `salvage`, `missing_lenses`, and the model and effort with their sources. `success` describes execution. A missing or incomplete Lens section still counts as uncovered.

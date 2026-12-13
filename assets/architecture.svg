@@ -143,7 +143,7 @@
 
   <!-- Right Column: Section Micro-Eyebrows & 7 Clean Stacked Pills -->
   <text x="918" y="89" class="eyebrow">LOCAL MODE · DEFAULT (0 EXTRA CLIS)</text>
-  <text x="918" y="247" class="eyebrow">MULTI-AGENT VERIFY · OPTIONAL</text>
+  <text x="918" y="247" class="eyebrow">MULTI-AGENT VERIFY · ON REQUEST</text>
   <text x="918" y="405" class="eyebrow">GROUNDED REPORT &amp; SNAPSHOT GATE</text>
   <rect x="914" y="100" width="390" height="52" rx="10" fill="#ffffff" stroke="#d8dee9" stroke-width="1.2"/>
   <circle cx="932" cy="119" r="3.6" fill="#5b46f6"/>

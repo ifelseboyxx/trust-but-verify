@@ -8,10 +8,10 @@ Prompt-only review skills ask an LLM to remember safety flags, parse raw CLI log
 
 | Execution mode | When it runs | How it executes | What it covers |
 | :--- | :--- | :--- | :--- |
-| **Local Mode** (`local-subagent` or `local-inline`) | You only have your Host agent (for example, Codex-only or Claude Code-only), or you ask for a local review | Runs directly as a read-only review skill inside your Host agent (prefers a fresh read-only native subagent for Cold-review separation, otherwise inline read-only), gated by `audit_runner.py prepare` and `verify` | All 16 Lenses, live upstream skill composition, pre/post SHA-256 Zero-write baseline, local `path:line` evidence, and honest `local-*` Provenance |
-| **Multi-Agent Verify** (`cross-agent`) | You name or select external Reviewers | Dispatches external tool-using Reviewer CLIs in parallel read-only Cold review via `audit_runner.py run`, then runs full Host-grounding locally | Everything above plus cross-model anti-same-source independence, multi-CLI `Consensus` / `Unique (<cli>)` convergence, `Refuted claims` archival, and same-session `Follow-up` |
+| **Local Mode** (`local-subagent` or `local-inline`) | Default, even with other CLIs installed | Runs directly as a read-only review skill inside your Host agent (prefers a fresh read-only native subagent for Cold-review separation, otherwise inline read-only), gated by `audit_runner.py prepare` and `verify` | All 16 Lenses, live upstream skill composition, pre/post SHA-256 Zero-write baseline, local `path:line` evidence, and honest `local-*` Provenance |
+| **Multi-Agent Verify** (`cross-agent`) | You name a Reviewer or request external review | Dispatches external tool-using Reviewer CLIs in parallel read-only Cold review via `audit_runner.py run`, then runs full Host-grounding locally | Everything above plus cross-model anti-same-source independence, multi-CLI `Consensus` / `Unique (<cli>)` convergence, `Refuted claims` archival, and same-session `Follow-up` |
 
-Local mode runs inside the Host. On a first review with other CLIs available and no preference specified, the Host offers local and external options.
+If a nested sandbox blocks Codex, the Host reviews the affected Batches locally by default. It keeps the same scope and Lenses and reports the missing independent Codex review. Other requested Reviewers continue. If you require Codex only, the Host reports failure without substituting another Reviewer. Neither path asks for sandbox approval.
 
 ## Three-Layer Split
 
@@ -24,7 +24,7 @@ Local mode runs inside the Host. On a first review with other CLIs available and
 
 ## Six-Step Lifecycle
 
-1. **Lock inputs**: Infer scope via a 4-tier rule (explicit target -> targets just discussed/edited -> uncommitted working tree -> branch diff), lock **Output language**, and choose **Execution mode** (direct Local Mode when no other CLI is installed or requested; direct Multi-Agent dispatch when Reviewers are named; single confirmation otherwise).
+1. **Lock inputs.** Start with explicit targets. Otherwise check recently discussed or edited targets, uncommitted changes and the branch diff in order. Use the first non-empty scope. Ask for scope only if all four are empty. Set the **Output language** and choose the **Execution mode** without a prompt.
 2. **Route Lenses & compose skills**: Auto-route by scenario or honor named Lenses, load only the matching `references/lenses-*.md` file(s), resolve installed local upstream skills live, and batch within each Reviewer's `Lens budget` (1–4 standard; 1–2 for a **Slow reviewer**).
 3. **Prepare isolated workspace**: Run `audit_runner.py prepare` to create `$TMPDIR/trust-but-verify-*` with an ownership marker, optional `diff.patch` and pre-run `baseline.json`. Then gather any required Git or PR evidence and write Briefs and (in Multi-Agent Mode) `jobs.json`. If no Batch has enough evidence, run `verify` before stopping.
 4. **Execute & gate zero writes**: Emit a concise dispatch line, then run `audit_runner.py run` (Multi-Agent Mode) or execute locally and close with `audit_runner.py verify` (Local Mode). Any mutation or baseline error halts on exit code `3` (`DIRTY`).
@@ -39,7 +39,7 @@ Asking an AI agent to review a live repository introduces four failure modes: mu
 
 ### 01. Workspace Integrity (`Zero-write baseline`)
 
-Before and after every review (`prepare` + `run` in Multi-Agent Mode, or `prepare` + `verify` in Local Mode), `audit_runner.py` hashes Git `HEAD`, `git status --porcelain -uall`, staged and unstaged diffs, `git show-ref` (all branches and tags), direct disk bytes and mode bits of every tracked and untracked file, and non-ignored empty directories (or a directory walk covering files, modes, symlinks, and empty directories outside Git). In Multi-Agent Mode, each official Reviewer also receives per-CLI read-only flags, stages temp briefs strictly under `$TMPDIR/trust-but-verify-*`, and runs with unrelated cloud/deploy, dangerous `GIT_*`, and peer-vendor tokens stripped from its environment.
+Before and after every review (`prepare` + `run` in Multi-Agent Mode, or `prepare` + `verify` in Local Mode), `audit_runner.py` hashes Git `HEAD`, `git status --porcelain -uall`, staged and unstaged diffs, `git show-ref` (all branches and tags), direct disk bytes and mode bits of every tracked and untracked file, and non-ignored empty directories (or a directory walk covering files, modes, symlinks, and empty directories outside Git). In Multi-Agent Mode, each official Reviewer defaults to per-CLI read-only flags, stages temp briefs strictly under `$TMPDIR/trust-but-verify-*`, and runs with unrelated cloud/deploy, dangerous `GIT_*`, and peer-vendor tokens stripped from its environment.
 
 Any post-run hash change or baseline capture failure halts immediately with exit code `3` (`DIRTY`) and stops before reporting.
 
@@ -48,7 +48,7 @@ Any post-run hash change or baseline capture failure halts immediately with exit
 ### 02. Perspective Isolation (`Cold review` & Consensus)
 
 - **In Local Mode**: When your Host supports isolated read-only subagents (`local-subagent`), reviews run in a fresh context separated from the editing chat; when running `local-inline`, Provenance states single-model inline scope honestly.
-- **In Multi-Agent Verify**: Anti-same-source routing recommends a different CLI family first (Claude Code -> `codex`; Codex -> `claude`, fallback `agy`). Each Cold review starts a fresh **Cold review** session (round 2+ injects only concise `Prior Decisions / Wontfix`). With two or more Reviewers, duplicate root causes merge into **`Consensus`** while single-CLI findings stay **`Unique (<cli>)`**, with optional same-session **`Follow-up`** on an unchanged repo.
+- **In Multi-Agent Verify**, the Host uses the CLIs you name. If you request external review without naming a CLI, it first checks `host_preferred_reviewer` for an installed CLI other than itself. If none is configured or available, it follows the priorities in the host table below. Each Cold review starts a fresh **Cold review** session (round 2+ injects only concise `Prior Decisions / Wontfix`). With two or more Reviewers, duplicate root causes merge into **`Consensus`** while single-CLI findings stay **`Unique (<cli>)`**, with optional same-session **`Follow-up`** on an unchanged repo.
 
 For a Follow-up, the Host passes the previous clean `baseline.digest` as `previous_digest`. It must match the new `prepare` result’s `digest`. The runner checks the workspace again before dispatch. A missing or different digest calls for a fresh Cold review. With matching digests but no session ID, use a targeted Brief.
 
@@ -112,8 +112,8 @@ trust-but-verify/
 
 | Host agent | v0.1 Support tier | Install & invocation | Notes |
 | :--- | :--- | :--- | :--- |
-| **Claude Code** | Committed & tested | `npx skills add` (`/trust-but-verify`) or native plugin (`/trust-but-verify:trust-but-verify`) | Works single-agent in Local Mode; anti-same-source recommends `codex` first when installed |
-| **Codex** | Committed & tested | `npx skills add` (`$trust-but-verify`) | Works single-agent in Local Mode with zero CLI escalation; when running Multi-Agent Verify (`audit_runner.py run`), anti-same-source recommends `claude` first (fallback `agy`) and default `workspace-write` sandbox requests escalation |
+| **Claude Code** | Committed & tested | `npx skills add` (`/trust-but-verify`) or native plugin (`/trust-but-verify:trust-but-verify`) | Defaults to Local Mode. For external review, prefers `codex` when installed |
+| **Codex** | Committed & tested | `npx skills add` (`$trust-but-verify`) | Defaults to Local Mode. For external review, prefers `claude`, then `agy` |
 | `agy`, `opencode`, Gemini CLI, Cursor/Grok Build, other SKILL.md + shell agents | Documented, best-effort (untested) | `npx skills add -a <agent>` | Works in Local Mode or Multi-Agent Mode; Gemini CLI ignores `disable-model-invocation` and may auto-trigger |
 | `claude.ai` web/desktop upload, Skills API | Not supported | — | No local shell or repository workspace for `audit_runner.py` SHA-256 verification |
 
@@ -121,7 +121,7 @@ trust-but-verify/
 
 | Reviewer (alias) | Tier | Read-only mechanism | Lens budget |
 | :--- | :--- | :--- | :---: |
-| `codex` | Official | Native `--sandbox read-only` (fails closed on nested sandbox block; bypass outer sandbox first, or opt in explicitly via job / user config) | 1–4 |
+| `codex` | Official | Native `--sandbox read-only`. A nested sandbox block defaults to local review unless you require Codex only or explicitly allow a weaker sandbox | 1–4 |
 | `claude` | Official | `--tools "Read,Grep,Glob"` + `--permission-mode plan` + `--strict-mcp-config` | 1–4 |
 | `opencode` | Official | `--pure --agent plan`, denies write/bash/MCP, isolates attachments, passes plugin-registered model metadata via `opencode models --verbose` | 1–4 |
 | `agy` | Official | `--mode plan --disable-slash-commands`, denies write/web/subagents/`mcp(*)`, read-only command regex | 1–4 |
@@ -132,6 +132,8 @@ trust-but-verify/
 ## Optional Local Config
 
 `lens_budget` sets a ceiling per Batch (1–8). The effective budget is the lower of this value and the model cap (four normally, two for slow models). `probe` reports the effective budget for the default model.
+
+If a nested sandbox blocks Codex, you can explicitly allow Codex to run without its own write protection. Set `reviewers.codex.allow_nested_sandbox_fallback` to `true` in your config or `allow_nested_sandbox_fallback` to `true` for one job. If the outer sandbox permits writes, the SHA-256 check can detect changes only after the run.
 
 Everything works with zero configuration. To customize personal Multi-Agent review defaults (such as keeping interactive Codex on `medium` while running reviews on `high`, defining short model aliases, or capping slow router models to 2 Lenses), create `~/.config/trust-but-verify/config.json`. Keep API keys out of this file:
 

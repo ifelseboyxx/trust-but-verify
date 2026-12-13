@@ -45,6 +45,54 @@ def _init_git_repo(repo: Path) -> None:
 
 
 class RunnerTests(unittest.TestCase):
+    def test_codex_sandbox_block_after_probe_preserves_work_for_local_verification(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / "repo"
+            repo.mkdir()
+            (repo / "a.py").write_text("x = 1\n", encoding="utf-8")
+            binary = _write_exec(
+                root / "codex",
+                """
+import sys
+if sys.argv[1] == "exec":
+    print("sandbox_apply: Operation not permitted", file=sys.stderr)
+    sys.exit(1)
+""",
+            )
+
+            def invoke(*args):
+                with contextlib.redirect_stdout(io.StringIO()) as stdout:
+                    self.assertEqual(audit_runner.main([*args, "--repo", str(repo)]), 0)
+                return json.loads(stdout.getvalue())
+
+            with mock.patch("tempfile.tempdir", str(root)):
+                prepared = invoke("prepare")
+                work = Path(prepared["work_dir"])
+                brief = work / "brief.md"
+                brief.write_text("Review a.py", encoding="utf-8")
+                jobs = work / "jobs.json"
+                job = {"cli": "codex", "lenses": ["code-review", "ripple"], "brief_path": str(brief)}
+                jobs.write_text(json.dumps([job]), encoding="utf-8")
+                with (
+                    mock.patch("registry.resolve_binary", return_value=str(binary)),
+                    mock.patch("registry.probe_local_cli", return_value={}),
+                ):
+                    summary = invoke(
+                        "run", "--work-dir", str(work), "--jobs", str(jobs), "--config", str(root / "none")
+                    )
+                result = summary["results"][0]
+                self.assertEqual(result["status"], "failed")
+                self.assertIs(result.get("nested_sandbox_blocked"), True)
+                self.assertEqual(result["missing_lenses"], job["lenses"])
+                self.assertTrue(summary["baseline"]["clean"])
+                self.assertEqual(summary["workdir_retained_reason"], "failed_job")
+                self.assertTrue(brief.is_file())
+                verified = invoke("verify", "--work-dir", str(work))
+                self.assertEqual(verified["baseline"]["digest"], prepared["digest"])
+                self.assertTrue(verified["cleaned_up"])
+                self.assertFalse(work.exists())
+
     def test_cold_review_requires_lenses_before_dispatch(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
