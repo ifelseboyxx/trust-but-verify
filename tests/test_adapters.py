@@ -62,12 +62,15 @@ if args == ["--version"]:
     print("OpenAI Codex v0.176.0"); sys.exit(0)
 if args and args[0] == "sandbox":
     print("sandbox_apply: Operation not permitted", file=sys.stderr); sys.exit(1)
-pathlib.Path({str(codex_log)!r}).write_text(json.dumps(args), encoding="utf-8")
+pathlib.Path({str(codex_log)!r}).write_text(json.dumps([args, sys.stdin.read()]), encoding="utf-8")
+if "resume" in args:
+    print("Unknown session", file=sys.stderr)
+    sys.exit(1)
 out_idx = args.index("-o") + 1
 pathlib.Path(args[out_idx]).write_text("### Lens: code-review\\nInspected scope: src.py\\nNo findings\\n", encoding="utf-8")
 print(
     "OpenAI Codex v0.176.0\\nsession id: cx-1\\nmodel: parsed-codex\\n"
-    "sandbox: danger-full-access\\nreasoning effort: medium",
+    "sandbox: " + args[args.index("--sandbox") + 1],
     file=sys.stderr,
 )
 """,
@@ -110,14 +113,57 @@ print(json.dumps({{"session_id": "gk-42", "result": "### Lens: ripple\\nInspecte
                     return_value={"local_config_model": "", "local_config_effort": ""},
                 ),
             ):
-                # Default fail-closed on nested sandbox block.
+                diff = work / "diff.patch"
+                diff.write_text("-x = 1\n+x = 2\n", encoding="utf-8")
                 cx_blocked = adapters.run_adapter(
-                    adapters.AdapterRequest(job_id="cx", cli="codex", repo_root=repo, work_dir=work, brief_path=brief),
+                    adapters.AdapterRequest(
+                        job_id="cx",
+                        cli="codex",
+                        repo_root=repo,
+                        work_dir=work,
+                        brief_path=brief,
+                        diff_path=diff,
+                        model="requested-model",
+                        effort="high",
+                        lenses=["code-review"],
+                    ),
                     cfg={},
                 )
-                self.assertEqual(cx_blocked["status"], "failed")
-                self.assertIs(cx_blocked.get("nested_sandbox_blocked"), True)
-                self.assertFalse(codex_log.exists())
+                self.assertEqual(cx_blocked["status"], "success")
+                self.assertEqual(cx_blocked["codex_input_mode"], "supplied")
+                self.assertNotIn("nested_sandbox_blocked", cx_blocked)
+                self.assertEqual(cx_blocked["missing_lenses"], [])
+                cx_args, prompt = json.loads(codex_log.read_text(encoding="utf-8"))
+                self.assertEqual(cx_args[cx_args.index("--sandbox") + 1], "read-only")
+                self.assertEqual(cx_args[cx_args.index("-m") + 1], "requested-model")
+                self.assertIn('model_reasoning_effort="high"', cx_args)
+                self.assertIn('approval_policy="never"', cx_args)
+                disabled = {cx_args[i + 1] for i, arg in enumerate(cx_args) if arg == "--disable"}
+                self.assertTrue({"shell_tool", "unified_exec", "hooks", "plugins", "multi_agent", "goals"} <= disabled)
+                self.assertIn(brief.read_text(encoding="utf-8"), prompt)
+                self.assertIn(diff.read_text(encoding="utf-8"), prompt)
+
+                resumed = adapters.run_adapter(
+                    adapters.AdapterRequest(
+                        job_id="follow",
+                        cli="codex",
+                        repo_root=repo,
+                        work_dir=work,
+                        lenses=["ripple"],
+                        resume_session="cx-1",
+                        followup_text="Recheck the caller at src.py:1.",
+                    ),
+                    cfg={},
+                )
+                self.assertEqual(resumed["status"], "failed")
+                self.assertEqual(resumed["codex_input_mode"], "supplied")
+                self.assertEqual(resumed["missing_lenses"], ["ripple"])
+                self.assertNotIn("nested_sandbox_blocked", resumed)
+                cx_args, prompt = json.loads(codex_log.read_text(encoding="utf-8"))
+                self.assertEqual(cx_args[:3], ["exec", "resume", "cx-1"])
+                self.assertIn('sandbox_mode="read-only"', cx_args)
+                self.assertIn("shell_tool", cx_args)
+                self.assertIn("Recheck the caller at src.py:1.", prompt)
 
                 # Explicit opt-in runs without hardcoded -m or effort flags.
                 cx_opt = adapters.run_adapter(
@@ -136,7 +182,10 @@ print(json.dumps({{"session_id": "gk-42", "result": "### Lens: ripple\\nInspecte
                 self.assertNotIn("nested_sandbox_blocked", cx_opt)
                 self.assertEqual(cx_opt["model"], "parsed-codex")
                 self.assertEqual(cx_opt["model_source"], "parsed")
-                cx_args = json.loads(codex_log.read_text(encoding="utf-8"))
+                self.assertNotIn("codex_input_mode", cx_opt)
+                cx_args, prompt = json.loads(codex_log.read_text(encoding="utf-8"))
+                self.assertEqual(cx_args[cx_args.index("--sandbox") + 1], "danger-full-access")
+                self.assertEqual(prompt, brief.read_text(encoding="utf-8"))
                 self.assertNotIn("-m", cx_args)
                 self.assertFalse(any("model_reasoning_effort" in a for a in cx_args))
 

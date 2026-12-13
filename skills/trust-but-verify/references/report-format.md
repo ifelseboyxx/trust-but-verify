@@ -15,6 +15,8 @@ This reference defines three templates:
 
 ## 1. External Brief Template (Cold Review)
 
+For Codex without shell access, replace instructions to open files or run commands with a request to assess the supplied evidence only. Include numbered source excerpts in Supporting facts and identify any omissions. The runner attaches the patch from `diff_path`.
+
 ```markdown
 # Read-Only External Review Brief
 
@@ -92,7 +94,7 @@ Use when the previous round returned no usable `session_id` and the user asks a 
 
 **Runtime anomalies** go directly beneath the Provenance summary. In both Standard and Compact modes, write one line for every `failed`, `timeout`, `timeout_partial`, retry, or salvage round (including successful recoveries), stating the Reviewer, affected Lenses, phase, log-confirmed cause from runner events/logs, and outcome (including uncovered Lenses). State only causes confirmed by logs or runner output.
 
-When a sandbox block changes dispatch, record the requested Reviewer, the block at probe or execution, and which Lenses the Host completed locally. State that independent Codex coverage is missing. List the actual Execution mode per Batch for mixed reviews. Never credit local work to the requested model or count a skipped Reviewer toward `Consensus`.
+For `codex_input_mode: supplied`, keep `cross-agent` and identify Codex as reviewing the supplied materials only. Record missing context, omitted files and incomplete checks even if the command succeeded. A failed dispatch gets no review credit. Label any explicitly authorized local replacement separately. Never count a failed Reviewer toward `Consensus`.
 
 Provenance metrics (`Session ID`, steps/tool calls, duration/usage) reflect the accepted run (noting `(round1+salvage)` when applicable). Ground partial findings from `timeout_partial` normally and mark uncovered Lenses explicitly.
 

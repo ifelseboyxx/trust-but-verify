@@ -45,7 +45,75 @@ def _init_git_repo(repo: Path) -> None:
 
 
 class RunnerTests(unittest.TestCase):
-    def test_codex_sandbox_block_after_probe_preserves_work_for_local_verification(self) -> None:
+    def invoke(self, repo: Path, *args: str) -> dict:
+        with contextlib.redirect_stdout(io.StringIO()) as stdout:
+            self.assertEqual(audit_runner.main([*args, "--repo", str(repo)]), 0)
+        return json.loads(stdout.getvalue())
+
+    def test_blocked_codex_reviews_supplied_source_and_resumes_without_shell(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / "repo"
+            repo.mkdir()
+            (repo / "a.py").write_text("x = 1\n", encoding="utf-8")
+            binary = _write_exec(
+                root / "codex",
+                """
+import pathlib, sys
+args = sys.argv[1:]
+if args[0] == "sandbox":
+    sys.exit("sandbox_apply: Operation not permitted")
+if args[0] == "--version":
+    sys.exit(0)
+prompt = sys.stdin.read()
+assert "shell_tool" in args and "danger-full-access" not in args
+assert args[args.index("-m") + 1] == "review-model" and 'model_reasoning_effort="high"' in args
+if args[1] == "resume":
+    assert args[2] == "session1" and 'sandbox_mode="read-only"' in args
+    assert "Check F01 again" in prompt
+    answer = "Retract F01. See a.py:1."
+else:
+    assert args[args.index("--sandbox") + 1] == "read-only" and "a.py:1 x = 1" in prompt
+    answer = "### Lens: code-review\\nInspected scope: a.py:1\\nNo findings\\n### Lens: ripple\\nUncovered: no callers"
+print("session id: session1", file=sys.stderr)
+pathlib.Path(args[args.index("-o") + 1]).write_text(answer, encoding="utf-8")
+""",
+            )
+
+            def review(lenses, **fields):
+                work = Path(self.invoke(repo, "prepare")["work_dir"])
+                if not fields:
+                    brief = work / "brief.md"
+                    brief.write_text("Inspect supplied source: a.py:1 x = 1", encoding="utf-8")
+                    fields["brief_path"] = str(brief)
+                job = dict(cli="codex", model="review-model", effort="high", lenses=lenses, **fields)
+                jobs = work / "jobs.json"
+                jobs.write_text(json.dumps([job]), encoding="utf-8")
+                summary = self.invoke(
+                    repo, "run", "--work-dir", str(work), "--jobs", str(jobs), "--config", str(root / "cfg")
+                )
+                result = summary["results"][0]
+                self.assertEqual(result["status"], "success", result)
+                self.assertEqual(result["codex_input_mode"], "supplied")
+                self.assertTrue(summary["baseline"]["clean"] and summary["cleaned_up"])
+                return result, summary["baseline"]["digest"]
+
+            with (
+                mock.patch("tempfile.tempdir", str(root)),
+                mock.patch("registry.resolve_binary", return_value=str(binary)),
+                mock.patch("registry.probe_local_cli", return_value={}),
+            ):
+                first, digest = review(["code-review", "ripple"])
+                self.assertEqual(first["missing_lenses"], ["ripple"])
+                followup, _ = review(
+                    ["code-review"],
+                    resume_session=first["session_id"],
+                    previous_digest=digest,
+                    followup_text="Check F01 again",
+                )
+                self.assertEqual(followup["missing_lenses"], [])
+
+    def test_codex_sandbox_block_during_exec_reports_failure_and_retains_clean_work(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             repo = root / "repo"
@@ -61,13 +129,8 @@ if sys.argv[1] == "exec":
 """,
             )
 
-            def invoke(*args):
-                with contextlib.redirect_stdout(io.StringIO()) as stdout:
-                    self.assertEqual(audit_runner.main([*args, "--repo", str(repo)]), 0)
-                return json.loads(stdout.getvalue())
-
             with mock.patch("tempfile.tempdir", str(root)):
-                prepared = invoke("prepare")
+                prepared = self.invoke(repo, "prepare")
                 work = Path(prepared["work_dir"])
                 brief = work / "brief.md"
                 brief.write_text("Review a.py", encoding="utf-8")
@@ -78,8 +141,8 @@ if sys.argv[1] == "exec":
                     mock.patch("registry.resolve_binary", return_value=str(binary)),
                     mock.patch("registry.probe_local_cli", return_value={}),
                 ):
-                    summary = invoke(
-                        "run", "--work-dir", str(work), "--jobs", str(jobs), "--config", str(root / "none")
+                    summary = self.invoke(
+                        repo, "run", "--work-dir", str(work), "--jobs", str(jobs), "--config", str(root / "none")
                     )
                 result = summary["results"][0]
                 self.assertEqual(result["status"], "failed")
@@ -88,7 +151,7 @@ if sys.argv[1] == "exec":
                 self.assertTrue(summary["baseline"]["clean"])
                 self.assertEqual(summary["workdir_retained_reason"], "failed_job")
                 self.assertTrue(brief.is_file())
-                verified = invoke("verify", "--work-dir", str(work))
+                verified = self.invoke(repo, "verify", "--work-dir", str(work))
                 self.assertEqual(verified["baseline"]["digest"], prepared["digest"])
                 self.assertTrue(verified["cleaned_up"])
                 self.assertFalse(work.exists())

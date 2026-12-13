@@ -9,9 +9,11 @@ Prompt-only review skills ask an LLM to remember safety flags, parse raw CLI log
 | Execution mode | When it runs | How it executes | What it covers |
 | :--- | :--- | :--- | :--- |
 | **Local Mode** (`local-subagent` or `local-inline`) | Default, even with other CLIs installed | Runs directly as a read-only review skill inside your Host agent (prefers a fresh read-only native subagent for Cold-review separation, otherwise inline read-only), gated by `audit_runner.py prepare` and `verify` | All 16 Lenses, live upstream skill composition, pre/post SHA-256 Zero-write baseline, local `path:line` evidence, and honest `local-*` Provenance |
-| **Multi-Agent Verify** (`cross-agent`) | You name a Reviewer or request external review | Dispatches external tool-using Reviewer CLIs in parallel read-only Cold review via `audit_runner.py run`, then runs full Host-grounding locally | Everything above plus cross-model anti-same-source independence, multi-CLI `Consensus` / `Unique (<cli>)` convergence, `Refuted claims` archival, and same-session `Follow-up` |
+| **Multi-Agent Verify** (`cross-agent`) | You name a Reviewer or request external review | Dispatches external Reviewer CLIs in parallel read-only Cold review via `audit_runner.py run`, then runs full Host-grounding locally | Everything above plus cross-model anti-same-source independence, multi-CLI `Consensus` / `Unique (<cli>)` convergence, `Refuted claims` archival, and same-session `Follow-up` |
 
-If a nested sandbox blocks Codex, the Host reviews the affected Batches locally by default. It keeps the same scope and Lenses and reports the missing independent Codex review. Other requested Reviewers continue. If you require Codex only, the Host reports failure without substituting another Reviewer. Neither path asks for sandbox approval.
+If a nested sandbox blocks Codex shell commands, the review stays in `cross-agent` mode. By default, the runner disables shell commands, keeps `--sandbox read-only` and sends the Brief, any patch and relevant source excerpts through stdin. Codex uses the requested model and reasoning effort without a sandbox prompt.
+
+Codex can only assess the supplied evidence in this mode. The Host reports any coverage gaps and checks findings against local source. If Codex fails, other requested Reviewers continue. The Host reports the failure and substitutes a local review only with your explicit permission.
 
 ## Three-Layer Split
 
@@ -20,7 +22,7 @@ If a nested sandbox blocks Codex, the Host reviews the affected Batches locally 
 2. **Layer 2: Deterministic Python Runner (`scripts/*.py`, pure Python 3.9+ stdlib)**
    Thirteen focused modules (`<= 500` lines each) own every repeatable guardrail. `probe` inspects installed CLIs and local configs read-only; `prepare` optionally writes a filtered `diff.patch` and captures the pre-run SHA-256 snapshot bound to `<repo_root>`; `run` handles parallel external dispatch, per-CLI isolation, secret stripping, bounded stream parsing, `opencode` plugin-model passthrough, and fail-closed post-run SHA-256 checks; `verify` runs the same post-run SHA-256 gate and cleanup for Local Mode; `cleanup` deletes owner-marked temp folders safely.
 3. **Layer 3: Review Execution Plane (Local Mode or 7 External Reviewer CLIs)**
-   Local and external reviews read the patch first when available, otherwise they inspect the named targets directly. The Host puts Git or PR evidence in the relevant Briefs so Reviewers without shell access can inspect the same sample.
+   Reviews start with the patch when available. For Reviewers without shell access, the Host includes source excerpts from the requested scope and any relevant Git or PR evidence in the Brief.
 
 ## Six-Step Lifecycle
 
@@ -121,7 +123,7 @@ trust-but-verify/
 
 | Reviewer (alias) | Tier | Read-only mechanism | Lens budget |
 | :--- | :--- | :--- | :---: |
-| `codex` | Official | Native `--sandbox read-only`. A nested sandbox block defaults to local review unless you require Codex only or explicitly allow a weaker sandbox | 1–4 |
+| `codex` | Official | Native `--sandbox read-only`. If a nested sandbox blocks shell commands, Codex reviews the evidence supplied via stdin by default. | 1–4 |
 | `claude` | Official | `--tools "Read,Grep,Glob"` + `--permission-mode plan` + `--strict-mcp-config` | 1–4 |
 | `opencode` | Official | `--pure --agent plan`, denies write/bash/MCP, isolates attachments, passes plugin-registered model metadata via `opencode models --verbose` | 1–4 |
 | `agy` | Official | `--mode plan --disable-slash-commands`, denies write/web/subagents/`mcp(*)`, read-only command regex | 1–4 |
@@ -133,7 +135,7 @@ trust-but-verify/
 
 `lens_budget` sets a ceiling per Batch (1–8). The effective budget is the lower of this value and the model cap (four normally, two for slow models). `probe` reports the effective budget for the default model.
 
-If a nested sandbox blocks Codex, you can explicitly allow Codex to run without its own write protection. Set `reviewers.codex.allow_nested_sandbox_fallback` to `true` in your config or `allow_nested_sandbox_fallback` to `true` for one job. If the outer sandbox permits writes, the SHA-256 check can detect changes only after the run.
+If a nested sandbox blocks shell commands, you can explicitly allow Codex to run shell commands without its own write protection. Set `reviewers.codex.allow_nested_sandbox_fallback` to `true` in your config or `allow_nested_sandbox_fallback` to `true` for one job. If the outer sandbox permits writes, the SHA-256 check can detect changes only after the run.
 
 Everything works with zero configuration. To customize personal Multi-Agent review defaults (such as keeping interactive Codex on `medium` while running reviews on `high`, defining short model aliases, or capping slow router models to 2 Lenses), create `~/.config/trust-but-verify/config.json`. Keep API keys out of this file:
 

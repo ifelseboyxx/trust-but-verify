@@ -47,7 +47,7 @@ claude plugin install trust-but-verify@trust-but-verify
 /trust-but-verify 用 codex 和 claude 深度审查安全性和涟漪效应
 ```
 
-如果嵌套沙箱阻止 Codex 启动，宿主默认按原范围和透镜在本地审查，无需等待确认。报告会注明缺少 Codex 独立审查。如果明确要求「只用 Codex」，宿主会直接报告失败。
+如果嵌套沙箱阻止执行 shell 命令，Codex 仍会用你指定的模型和推理档位审查宿主提供的补丁和源码片段。报告会注明哪些内容未能核实。如果 Codex 调用失败，宿主会报告失败，只有你明确允许时才改为本地审查。
 
 报告片段示例（英文状态标记在任何语言下保持原样，方便检索）：
 
