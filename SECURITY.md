@@ -17,7 +17,8 @@
    - It compares start and end repository snapshots over covered files; it does **not** detect transient mid-run writes that were fully reverted before exit, nor does it cover `.gitignore`d directories in Git repos, non-Git cache exclusions (`.git`, `node_modules`, `.venv`, `venv`, `.pytest_cache`, and `.DS_Store`), `.git/` internals outside refs (such as hooks or config), external symlink targets, files outside `<repo_root>`, or outbound network calls made by a Reviewer CLI itself.
    - CI tests the runner and mock adapters, not live third-party CLIs on your machine.
 4. **Workspace isolation**:
-   - Temporary files (`diff.patch`, Briefs, `jobs.json`, stream logs) live strictly outside `<repo_root>` under `$TMPDIR/trust-but-verify-*` with an ownership marker (`.trust-but-verify-owner.json`). `cleanup` refuses paths outside `$TMPDIR`, symlinks, nested directories, or unmarked folders.
+   - Temporary files (`diff.patch`, Briefs, `jobs.json`, stream logs, cancellation FIFOs and results checkpoints) live strictly outside `<repo_root>` under `$TMPDIR/trust-but-verify-*` with an ownership marker (`.trust-but-verify-owner.json`). `cleanup` refuses paths outside `$TMPDIR`, symlinks, nested directories, or unmarked folders.
+   - When Codex lacks shell access, the runner can send numbered working-tree excerpts and related source matches alongside the patch. It skips hidden paths, links, binary files and ignored files during Git discovery.
    - Git commands run with `--no-optional-locks`, `core.fsmonitor=false`, `--no-ext-diff`, `--no-textconv`, and stripped dangerous `GIT_*` override variables.
 
 ## Reporting a Vulnerability

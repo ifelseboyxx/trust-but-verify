@@ -20,9 +20,9 @@ Codex can only assess the supplied evidence in this mode. The Host reports any c
 1. **Layer 1: Skill Control Plane (`SKILL.md` + 6 `references/*.md`, run by the Host agent)**
    The Host agent owns semantic judgment. It infers review scope, picks Local vs Multi-Agent mode, routes across 16 Lenses, reads locally installed upstream skills live, and writes scoped Briefs. After execution, it verifies claims against local source and writes the final report in your **Output language**.
 2. **Layer 2: Deterministic Python Runner (`scripts/*.py`, pure Python 3.9+ stdlib)**
-   Thirteen focused modules (`<= 500` lines each) own every repeatable guardrail. `probe` inspects installed CLIs and local configs read-only; `prepare` optionally writes a filtered `diff.patch` and captures the pre-run SHA-256 snapshot bound to `<repo_root>`; `run` handles parallel external dispatch, per-CLI isolation, secret stripping, bounded stream parsing, `opencode` plugin-model passthrough, and fail-closed post-run SHA-256 checks; `verify` runs the same post-run SHA-256 gate and cleanup for Local Mode; `cleanup` deletes owner-marked temp folders safely.
+   Each runner module stays within 500 lines. `probe` checks CLI capabilities and resolves names to candidate models. `prepare` captures a SHA-256 baseline and optionally generates a patch. `run` dispatches isolated Batches in parallel, parses bounded output and verifies the baseline. `cancel` stops a selected Batch. `verify` checks the baseline after local reviews. `cleanup` removes owner-marked temporary directories.
 3. **Layer 3: Review Execution Plane (Local Mode or 7 External Reviewer CLIs)**
-   Reviews start with the patch when available. For Reviewers without shell access, the Host includes source excerpts from the requested scope and any relevant Git or PR evidence in the Brief.
+   When a nested sandbox blocks Codex shell commands, the runner generates up to 96 KiB of numbered excerpts from patch hunks and `targets`, using symbol matches to find possible definitions, callers and tests. The Host checks matches and adds relevant Git or PR evidence.
 
 ## Six-Step Lifecycle
 
@@ -66,7 +66,9 @@ Before emitting the final report, the **Host agent** checks local `path:line`, s
 
 Every report opens with `Execution mode` (`cross-agent`, `local-subagent`, or `local-inline`) plus parsed CLI version, `session_id`, `model`, `effort`, duration, steps/tool counts, and token usage. Model and effort follow a five-level source chain (`parsed > explicit > user config > local config > CLI default`) so missing values are never fabricated. Timeouts (`timeout_partial`), retries, salvage rounds, dropped Lenses (`missing_lenses`), and offline fallbacks (`Lens Fallback`) appear right beneath Provenance.
 
-For Cold reviews, `success` describes execution. Each Lens needs an inspected scope and either `No findings` or complete findings with location, problem, evidence, target state and verification. Missing or incomplete sections appear in `missing_lenses`. The Host checks the evidence and each Lens’s exit criteria. Follow-ups use direct verdicts.
+For Cold reviews, a Batch in `results` earns `success` when every assigned section passes structural checks. A normal exit with incomplete delivery yields `incomplete`. Per-Lens `lens_coverage` distinguishes `complete`, `partial` (explicit evidence gaps), `missing` and `malformed`. Only absent sections appear in `missing_lenses`. Top-level `coverage` lists completed Batches, distinct known models and single-model coverage per Lens. The Host verifies evidence and independence. Follow-ups use direct verdicts.
+
+Use `cancel --work-dir <dir> --only <id>` to stop one Batch. Append `--only <id>` to the original `run` command with the retained workspace, job list and output path to rerun it. The runner rechecks the baseline, preserves the other Batches and records earlier attempts. With `--out`, each completion atomically updates the file. Wait for `baseline.clean` to be true before using it.
 
 ## Repository Layout & Progressive Disclosure
 
@@ -86,8 +88,8 @@ trust-but-verify/
 │   │   ├── lenses-critique.md    # Critical Thinking (7 lenses)
 │   │   ├── lenses-audit.md       # Engineering Governance & Retro (3 lenses)
 │   │   └── lenses-product.md     # Product Experience (2 lenses: ux-friction, motion)
-│   └── scripts/                  # Pure Python 3.9+ stdlib runner (13 modules, each <= 500 lines)
-│       ├── audit_runner.py       # CLI entrypoint: probe / prepare / run / verify / cleanup
+│   └── scripts/                  # Pure Python 3.9+ stdlib runner (each module <= 500 lines)
+│       ├── audit_runner.py       # CLI entrypoint: probe / prepare / run / cancel / verify / cleanup
 │       ├── safe_io.py            # dir_fd-anchored atomic file I/O and repo-boundary path guards
 │       ├── session_store.py      # Repo-outside workdirs, strict baseline binding & race-free cleanup
 │       ├── baseline_gate.py      # SHA-256 Git/non-Git workspace snapshots (tracked, untracked, empty dirs)
@@ -97,9 +99,14 @@ trust-but-verify/
 │       ├── process_exec.py       # Bounded subprocess capture/streaming, killpg, token scrubbing
 │       ├── stream_filters.py     # Per-CLI JSONL stream line strippers for bounded log capture
 │       ├── parsers.py            # Per-CLI stdout/stderr/JSONL stream & Provenance parsers
-│       ├── adapters.py           # Job parser, unified DISPATCH + codex / claude adapters
+│       ├── adapters.py           # Job parser, unified DISPATCH + claude adapters
+│       ├── dispatch.py           # Parallel dispatch, cancellation, reruns and coverage
+│       ├── evidence.py           # Bounded numbered source excerpts
+│       ├── codex_adapter.py      # Codex sandbox and evidence delivery
+│       ├── grok_adapter.py       # Grok read-only tools and stop reasons
+│       ├── models.py             # OpenCode discovery and candidate matching
 │       ├── opencode_adapter.py   # opencode --pure + models --verbose passthrough + 180s salvage
-│       └── cli_adapters_extra.py # agy / kimi / mcode / grok adapters
+│       └── cli_adapters_extra.py # agy / kimi / mcode adapters
 ├── scripts/release_tool.py       # Tag/version check and CHANGELOG release-note extractor
 └── tests/                        # Repo-root unittest suite (excluded from installed skill dir)
 ```
@@ -127,13 +134,15 @@ trust-but-verify/
 | `claude` | Official | `--tools "Read,Grep,Glob"` + `--permission-mode plan` + `--strict-mcp-config` | 1–4 |
 | `opencode` | Official | `--pure --agent plan`, denies write/bash/MCP, isolates attachments, passes plugin-registered model metadata via `opencode models --verbose` | 1–4 |
 | `agy` | Official | `--mode plan --disable-slash-commands`, denies write/web/subagents/`mcp(*)`, read-only command regex | 1–4 |
-| `grok` | Official | `--permission-mode plan --disable-web-search --no-subagents --no-memory --disallowed-tools` | 1–4 |
+| `grok` | Official | `--permission-mode plan --disable-web-search --no-subagents --no-memory --tools read_file,grep,list_dir --deny MCPTool` | 1–4 |
 | `kimi` | Official (**Slow reviewer**) | Cold-review `--agent-file` disabling write/shell/web/subagent tools (`-S` Follow-up inherits the session profile because Kimi CLI forbids combining `--agent-file` and `-S`) | 1–2 |
 | `mcode` (`minimax`) | Experimental | Prompt guard + post-run SHA-256 Zero-write baseline only (cannot block writes upfront) | 1–4 |
 
 ## Optional Local Config
 
-`lens_budget` sets a ceiling per Batch (1–8). The effective budget is the lower of this value and the model cap (four normally, two for slow models). `probe` reports the effective budget for the default model.
+A named `probe` reports each Reviewer as `resolved`, `ambiguous` or `not_found` in JSON. Exit 0 means discovery completed. Inspect the per-name status and `model_source` before dispatch. Configured aliases take precedence. For an OpenCode model family, the runner prefers matching Reviewer settings, then `model` and finally `small_model`. A request for OpenCode itself keeps its usual default.
+
+`lens_budget` sets a ceiling per Batch (1–8). The effective budget is the lower of this value and the model cap (four normally, two for slow models). `probe` reports the effective budget for the default model. The default is 600 seconds, or 900 for `xhigh` or Codex Batches with at least three Lenses. Slow reviewers default to 1800 seconds. Set `timeout_sec` per Batch or Reviewer to override this (1–7200 seconds).
 
 If a nested sandbox blocks shell commands, you can explicitly allow Codex to run shell commands without its own write protection. Set `reviewers.codex.allow_nested_sandbox_fallback` to `true` in your config or `allow_nested_sandbox_fallback` to `true` for one job. If the outer sandbox permits writes, the SHA-256 check can detect changes only after the run.
 

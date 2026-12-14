@@ -47,7 +47,7 @@ Invoke the skill manually in any language; report headings, prose, and external 
 /trust-but-verify deep security and ripple review with codex and claude
 ```
 
-If a nested sandbox blocks shell commands, Codex still reviews the patch and source excerpts the Host supplies. It keeps your requested model and reasoning effort. The report identifies any gaps in coverage. If Codex fails, the Host reports the failure and only takes over if you explicitly allow a local review.
+If a nested sandbox blocks shell commands, Codex still reviews the patch, automatically numbered source excerpts and any evidence the Host adds. It keeps your requested model and reasoning effort. The report identifies any gaps in coverage. If Codex fails, the Host reports the failure and only takes over if you explicitly allow a local review.
 
 Sample report excerpt (fixed English status tokens stay greppable in any language):
 

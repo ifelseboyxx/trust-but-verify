@@ -12,7 +12,7 @@ Follow Steps 1–6 in order. Satisfy each `Done when` gate before advancing, or 
 
 ## 1. Lock Scope, Output Language, Execution Mode, and Depth
 
-Once the scope is clear, proceed without asking the user to choose a mode, Reviewer or sandbox policy. For external requests, read [references/cli-adapters.md](references/cli-adapters.md) and run `probe` for the requested Reviewers or aliases. Omit `--cli` for an unnamed external review. Skip CLI discovery for Local mode.
+Once the scope is clear, proceed without asking the user to choose a mode, Reviewer or sandbox policy. For external requests, run `probe` once as a standalone command. Read its full stdout JSON for `user_config` and [Reviewer resolution](references/cli-adapters.md#reviewer-resolution). Use only `resolved` entries for dispatch. Omit `--cli` for an unnamed external review. Skip CLI discovery for Local mode.
 
 ```bash
 python3 <skill_dir>/scripts/audit_runner.py probe [--cli codex,claude,opencode] [--offline]
@@ -32,16 +32,16 @@ Lock five inputs:
    4. `default_output_language` from optional `~/.config/trust-but-verify/config.json`, or English when unset.
 3. **Execution mode**:
    - Default to Local mode even when other CLIs are installed. Prefer a fresh read-only native subagent (`local-subagent`), otherwise use `local-inline`.
-   - Use `cross-agent` when the user names Reviewers or aliases, or requests external review. For unnamed external requests, use the [Reviewer priority](references/cli-adapters.md#2-execution-mode-routing-review-depth-and-provenance). For Follow-ups and post-fix reviews, retain the requested Reviewers, model, effort and constraints unless the user switches.
+   - Use `cross-agent` when the user names Reviewers or aliases, or requests external review. For unnamed external requests, use the [Reviewer priority](references/cli-adapters.md#2-execution-mode-routing-review-depth-and-provenance). For Follow-ups, retain the original Reviewer, model, effort and constraints unless the user switches. For each Cold review, including post-fix reviews, honor explicit user choices and resolve other names from the current probe. A previous Host selection is not a user preference.
    - A Codex `probe` with `nested_sandbox_blocked: true` means shell commands are blocked. Keep Codex, the requested model and effort in `cross-agent` mode, including for Codex-only requests. Follow the [nested sandbox procedure](references/cli-adapters.md#nested-sandbox-procedure) and dispatch through Branch A without escalation or a prompt.
 4. **Run mode**:
    - A question about a just-reported external finding is a candidate **Follow-up**. Carry the finding's Reviewer and Lens into Step 3 to check the workspace digest.
    - For a **Cold review**, start a fresh session. After fixes, include settled decisions and items to spot-check under `Prior Decisions / Wontfix`.
 5. **Model and Review depth** (Multi-agent mode):
-   - Omit `model` so each Reviewer uses its local CLI default unless specified by the user or optional user config.
+   - Use the model the user specified, otherwise copy the resolved `cli` and nonempty `model` from `reviewers[requested_name]`. Omit empty model values to use configured defaults.
    - Infer **Review depth** (`light`, `standard`, `deep`) semantically from the user's request; Review depth adjusts reasoning effort only, leaving the model unchanged.
 
-Done when: scope, Output language, Execution mode for each assignment, external Reviewers, run mode (pending the Follow-up digest check), and explicit model or Review depth overrides are set.
+Done when: scope, Output language, Execution mode for each assignment, a resolved CLI and model selection or an explicit gap for every requested Reviewer, run mode (pending the Follow-up digest check), and explicit model or Review depth overrides are set.
 
 ## 2. Route Lenses and Split Batches
 
@@ -61,7 +61,7 @@ Load only the Lens reference file(s) owning this turn's selected Lenses:
 - **Engineering governance & retro (3)** — `archaeology`, `pr-velocity`, `rework-retro` -> [references/lenses-audit.md](references/lenses-audit.md)
 - **Product experience (2)** — `ux-friction`, `motion` -> [references/lenses-product.md](references/lenses-product.md)
 
-Group orthogonal Lenses into parallel Batches. For external Reviewers, use the effective `lens_budget` from `probe` and check model overrides against [cli-adapters.md](references/cli-adapters.md). Assign up to four Lenses per local subagent. Defer history and PR sampling until Step 3.
+Group orthogonal Lenses into parallel Batches. For external Reviewers, use each resolved Reviewer’s `lens_budget` from `probe` and recheck explicit model overrides against [cli-adapters.md](references/cli-adapters.md). Assign up to four Lenses per local subagent. Defer history and PR sampling until Step 3.
 
 Done when: each selected Lens has a planned Batch and each Core engineering Lens has a local skill or offline baseline.
 
@@ -83,7 +83,7 @@ Only after `prepare` succeeds, collect [history and PR evidence](references/lens
 
 Use [report-format.md](references/report-format.md) for the appropriate Brief. Include only assigned criteria and supporting facts. Use `diff.path` only if present. Write `brief-<batch-id>.md` inside `work_dir` for each new session. For `local-inline`, use the checklist directly. Include only external Batches in [jobs.json](references/cli-adapters.md). Skip Branch A if none remain.
 
-For Codex without shell access, include the actual source excerpts needed for each Lens with paths and line numbers. Set `diff_path` for a prepared patch. The runner sends its contents alongside the Brief. For a Follow-up, include relevant excerpts alongside the question in `followup_text` or the targeted Brief.
+For Codex without shell access, set `diff_path` when available and list additional source files in `targets`. Follow the [nested sandbox procedure](references/cli-adapters.md#nested-sandbox-procedure) for file reviews, Follow-ups and evidence gaps.
 
 Done when: `prepare` succeeded, every Batch has its inputs, and every Follow-up has a matching digest. On exit `3`, halt and report the baseline failure.
 
@@ -104,14 +104,15 @@ python3 <skill_dir>/scripts/audit_runner.py run \
   --jobs "<work_dir>/jobs.json"
 ```
 
-Handle runner outcomes strictly by branch:
+Read the final [runner results](references/cli-adapters.md#results) before grounding. For cancellation or selective reruns, follow [recovery](references/cli-adapters.md#recovery).
 - `baseline.clean == false` (exit code `3`): halt immediately, report the dirty baseline diff to the user, and stop before Host-grounding.
 - Exit `1`: correct invalid inputs before dispatch. On a missing or mismatched `previous_digest`, use a fresh Cold review. Clean up any abandoned work directory.
 - A `failed` Codex Batch: report the failure and uncovered Lenses. Keep other Reviewers' results. Only use Branch B for the affected scope if the user explicitly allowed local substitution. If no review ran, clean up the retained clean workspace, report failure and stop before fixes.
-- Other `failed` Batches: retry only fixable failures at most once in place. Keep completed results.
-- `timeout_partial` or `timeout`: ground any partial output as-is and report uncovered Lenses (`missing_lenses`) explicitly instead of launching a second Cold review.
+- Other `failed` Batches: retry a correctable failure in place at most once, counting any runner retry. Keep completed results.
+- `incomplete`, `timeout_partial` or `timeout`: ground usable text, identify each gap from `lens_coverage` and preserve the outcome of any salvage round.
+- `cancelled`: respect the cancellation. Report it without crediting coverage or restarting the Batch.
 
-Attribute `missing_lenses` to the affected Reviewer even on `success`. Preserve the clean `baseline.digest` with the Reviewer settings and session ID. If local work remains, continue to Branch B before cleanup. Otherwise remove any retained clean work directory:
+Preserve the clean `baseline.digest` with the Reviewer settings and session ID. If local work remains, continue to Branch B before cleanup. Otherwise remove any retained clean work directory:
 
 ```bash
 python3 <skill_dir>/scripts/audit_runner.py cleanup --work-dir "<work_dir>"
@@ -129,7 +130,7 @@ python3 <skill_dir>/scripts/audit_runner.py verify \
 
 If `baseline.clean == false` (exit code `3`), halt immediately and report the dirty baseline diff to the user before reporting.
 
-Done when: dispatch notice emitted, all Batches (or local Lens checks) settled, `baseline.clean == true` verified (otherwise halted), and `work_dir` removed.
+Done when: dispatch notice emitted, every Batch has a terminal status, recovery is settled, every assigned Lens has a coverage result, `baseline.clean == true` verified (otherwise halted), and `work_dir` removed.
 
 ## 5. Grounding and Convergence
 
@@ -150,4 +151,4 @@ Finish by handoff branch:
 - **Review-only request**: keep `<repo_root>` read-only and offer concise next steps (fix verified `P0`/`P1`, follow up on a specific `F01`, run a post-edit Cold review, or cross-check with another Reviewer CLI when in Local mode).
 - **Post-review fix explicitly authorized in the triggering message**: emit the complete report first, then proceed directly to fixing the authorized `Host-Verified` findings.
 
-Done when: complete report emitted in Output language with honest Execution mode and Provenance, every requested Lens accounted for, and `<repo_root>` stayed untouched during review.
+Done when: complete report emitted in Output language with honest Execution mode and Provenance, every requested Lens shows completed Reviewers and gaps, independent coverage counts are reported for multiple Reviewers, and `<repo_root>` stayed untouched during review.

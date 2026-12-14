@@ -1,4 +1,4 @@
-"""Read-only adapter invocations for agy, kimi, mcode (experimental), and grok."""
+"""Read-only adapter invocations for agy, kimi, and mcode (experimental)."""
 
 from __future__ import annotations
 
@@ -238,60 +238,5 @@ def run_mcode(
     parsed["version"] = pexec.get_cli_version(binary)
     parsed["effective_effort"] = effort_to_pass
     parsed["notes"] = notes
-    parsed["exit_code"] = rc
-    return parsed
-
-
-def run_grok(
-    req: Any,
-    binary: str,
-    timeout_sec: int,
-    *,
-    resolved_model: str,
-    resolved_effort: str,
-    local_model: str = "",
-    rev_cfg: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    del local_model, rev_cfg
-    cmd = [
-        binary,
-        "--cwd",
-        str(req.repo_root),
-        "--add-dir",
-        str(req.work_dir),
-        "--permission-mode",
-        "plan",
-        "--disable-web-search",
-        "--no-subagents",
-        "--no-memory",
-        "--disallowed-tools",
-        registry.GROK_DISALLOWED_TOOLS,
-        "--output-format",
-        "json",
-    ]
-    if resolved_model:
-        cmd += ["-m", resolved_model]
-    if resolved_effort:
-        cmd += ["--reasoning-effort", resolved_effort]
-    if req.resume_session:
-        cmd += ["-r", req.resume_session, "-p", req.followup_text]
-    else:
-        cmd += ["--prompt-file", str(req.brief_path)]
-
-    cap_trunc: list[bool] = []
-    rc, stdout, stderr, timed_out = pexec.run_capture(
-        cmd,
-        cwd=req.repo_root,
-        env=pexec.build_child_env(target_cli="grok"),
-        stdin_text=None,
-        timeout_sec=timeout_sec,
-        truncated_out=cap_trunc,
-    )
-    parsed = parsers.parse_grok_output(rc, timed_out, stdout)
-    if cap_trunc:
-        parsed["anomalies"].append("grok output exceeded byte budget and was truncated")
-    pexec.append_stderr_anomaly(parsed, stderr)
-    parsed["version"] = pexec.get_cli_version(binary)
-    parsed["notes"] = []
     parsed["exit_code"] = rc
     return parsed

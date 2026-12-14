@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 from typing import Any
 
+MAX_TIMEOUT_SEC = 7200
 MAX_CONFIG_BYTES = 128 * 1024
 VALID_EFFORTS: frozenset[str] = frozenset({"none", "low", "medium", "high", "xhigh", "max"})
 ALLOWED_TOP_KEYS: frozenset[str] = frozenset(
@@ -68,8 +69,8 @@ def _validate_reviewer_entry(name: str, entry: Any) -> dict[str, Any]:
         cleaned["lens_budget"] = val
     if "timeout_sec" in entry and entry["timeout_sec"] is not None:
         val = entry["timeout_sec"]
-        if isinstance(val, bool) or not isinstance(val, int) or not (1 <= val <= 3600):
-            raise ValueError(f"reviewers.{name}.timeout_sec must be an integer between 1 and 3600")
+        if isinstance(val, bool) or not isinstance(val, int) or not (1 <= val <= MAX_TIMEOUT_SEC):
+            raise ValueError(f"reviewers.{name}.timeout_sec must be an integer between 1 and {MAX_TIMEOUT_SEC}")
         cleaned["timeout_sec"] = val
     if "allow_nested_sandbox_fallback" in entry and entry["allow_nested_sandbox_fallback"] is not None:
         val = entry["allow_nested_sandbox_fallback"]

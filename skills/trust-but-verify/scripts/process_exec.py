@@ -9,6 +9,7 @@ import signal
 import subprocess
 import threading
 import time
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Callable
 
@@ -187,18 +188,35 @@ def _feed_stdin(pipe: Any, data: bytes) -> None:
             pass
 
 
-def _wait_after_eof(proc: subprocess.Popen[Any], deadline: float, timed_out: bool) -> bool:
-    """Wait up to remaining deadline when child closes stdout/stderr before exiting."""
-    if timed_out or proc.poll() is not None:
-        return timed_out
-    remaining = deadline - time.monotonic()
-    if remaining <= 0:
-        return True
+class Cancelled(Exception):
+    """The runner received a cancellation for this Batch."""
+
+
+cancel_fd: ContextVar[int | None] = ContextVar("cancel_fd", default=None)
+
+
+def check_cancelled() -> None:
+    fd = cancel_fd.get()
+    if fd is None:
+        return
     try:
-        proc.wait(timeout=remaining)
-        return False
-    except subprocess.TimeoutExpired:
-        return True
+        if os.read(fd, 1):
+            raise Cancelled()
+    except BlockingIOError:
+        return
+
+
+def _wait_after_eof(proc: subprocess.Popen[Any], deadline: float, timed_out: bool) -> bool:
+    while not timed_out and proc.poll() is None:
+        check_cancelled()
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return True
+        try:
+            proc.wait(timeout=min(remaining, 0.5))
+        except subprocess.TimeoutExpired:
+            continue
+    return timed_out
 
 
 def _cleanup_proc(
@@ -224,6 +242,7 @@ def _cleanup_proc(
 def _spawn_with_selector(
     cmd: list[str], *, cwd: Path, env: dict[str, str], stdin_pipe: bool
 ) -> tuple[subprocess.Popen[Any], selectors.BaseSelector]:
+    check_cancelled()
     proc = subprocess.Popen(
         cmd,
         cwd=str(cwd),
@@ -278,6 +297,7 @@ def _drain_process(
     timed_out = False
     try:
         while sel.get_map():
+            check_cancelled()
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 timed_out = True

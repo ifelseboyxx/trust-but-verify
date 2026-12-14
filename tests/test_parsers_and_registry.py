@@ -19,6 +19,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 import adapters
 import audit_runner
+import grok_adapter
 import parsers
 import process_exec as pexec
 import registry
@@ -264,7 +265,15 @@ Uncovered: git history unavailable
         report += "\n```markdown\n### Lens: ripple\nInspected scope: b.py\nNo findings\n```"
         expected = ["code-review", "security", "reframe", "alternatives", "archaeology", "ripple"]
         self.assertEqual(
-            parsers.find_missing_lenses(report, expected), ["reframe", "alternatives", "archaeology", "ripple"]
+            parsers.lens_coverage(report, expected),
+            {
+                "code-review": "complete",
+                "security": "complete",
+                "reframe": "malformed",
+                "alternatives": "malformed",
+                "archaeology": "partial",
+                "ripple": "malformed",
+            },
         )
 
     def test_list_fences_exclude_examples_without_hiding_the_next_lens(self) -> None:
@@ -278,7 +287,9 @@ Uncovered: git history unavailable
 Inspected scope: b.py
 No findings"""
             with self.subTest(marker=marker):
-                self.assertEqual(parsers.find_missing_lenses(report, ["security", "ripple"]), ["security"])
+                self.assertEqual(
+                    parsers.lens_coverage(report, ["security", "ripple"]), {"security": "missing", "ripple": "complete"}
+                )
 
     def test_example_and_cut_off_finding_are_not_completed_checks(self) -> None:
         report = """````markdown
@@ -291,7 +302,10 @@ No findings
 Inspected scope: a.py
 No findings
 [P1"""
-        self.assertEqual(parsers.find_missing_lenses(report, ["architecture", "ripple"]), ["architecture", "ripple"])
+        self.assertEqual(
+            parsers.lens_coverage(report, ["architecture", "ripple"]),
+            {"architecture": "missing", "ripple": "malformed"},
+        )
 
     def test_codex_sandbox_marker_excludes_timeouts_reports_and_unrelated_errors(self) -> None:
         blocked = "sandbox_apply: Operation not permitted"
@@ -438,7 +452,7 @@ No findings
         self.assertEqual(m_ok["model"], "minimax/M")
 
         g_payload = json.dumps({"session_id": "gk-1", "result": "Grok body", "num_turns": 3})
-        g_ok = parsers.parse_grok_output(0, False, g_payload)
+        g_ok = grok_adapter.parse_grok_output(0, False, g_payload)
         self.assertEqual(g_ok["status"], "success")
         self.assertEqual(g_ok["steps"], 3)
 

@@ -8,14 +8,14 @@ This reference defines three templates:
 **Output language rules**:
 - Brief templates are written in English and carry an explicit `Output language: <Output language>` line so Reviewers reply directly in the user's language.
 - Copy user-supplied `Intent`, `Prior Decisions / Wontfix`, and follow-up text verbatim into the Brief.
-- In the Final Report, translate headings, field labels, dispatch lines, and prose into **Output language** (for example, `Refuted claims` becomes `已证伪的外部指控` in Chinese). Keep fixed machine tokens verbatim in English: `P0`–`P3`, `Host-Verified`, `External-Unverified`, `Inconclusive`, `Consensus`, `Unique (<cli>)`, `cross-agent`, `local-subagent`, `local-inline`, `No findings`, `Uncovered`, `CLEAN` / `DIRTY`, `F01` / `J01`, lens IDs, `### Lens: <id>`, and runner statuses (`success`, `timeout_partial`, `timeout`, `failed`).
+- In the Final Report, translate headings, field labels, dispatch lines, and prose into **Output language** (for example, `Refuted claims` becomes `已证伪的外部指控` in Chinese). Keep fixed machine tokens verbatim in English: `P0`–`P3`, `Host-Verified`, `External-Unverified`, `Inconclusive`, `Consensus`, `Unique (<cli>)`, `cross-agent`, `local-subagent`, `local-inline`, `No findings`, `Uncovered`, `CLEAN` / `DIRTY`, `F01` / `J01`, lens IDs, `### Lens: <id>`, and runner statuses (`success`, `incomplete`, `cancelled`, `timeout_partial`, `timeout`, `failed`).
 - When a Reviewer replies in a different language than Output language, translate accepted findings into Output language and keep the Reviewer's original claim quote verbatim inside `Refuted claims`.
 
 ---
 
 ## 1. External Brief Template (Cold Review)
 
-For Codex without shell access, replace instructions to open files or run commands with a request to assess the supplied evidence only. Include numbered source excerpts in Supporting facts and identify any omissions. The runner attaches the patch from `diff_path`.
+For Codex without shell access, replace instructions to open files or run commands with a request to assess the supplied evidence only. The runner sends numbered excerpts and the supplied patch. Include additional supporting facts and known omissions.
 
 ```markdown
 # Read-Only External Review Brief
@@ -50,8 +50,8 @@ For Codex without shell access, replace instructions to open files or run comman
 <Paste only the criteria for this Batch's Lenses from references/lenses-*.md, including resolved local upstream skills or offline fallback baselines>
 
 ## Required Output Structure
-Emit one section per Lens outside code fences. Include the Lens-specific exit evidence. On a clean check, put the exit evidence before a final line reading exactly `No findings` in place of the finding blocks. For an incomplete check, give `Uncovered` and the reason instead. Repeat the entire finding block for each issue, replacing `[P1]` with its severity:
-### Lens: `<lens_id>`
+Emit one section per Lens outside code fences. Include the Lens-specific exit evidence. On a clean check, put the exit evidence before a final line reading exactly `No findings` in place of the finding blocks. For an incomplete check, retain any supported findings and add a separate line `Uncovered: <missing evidence>` in that section. Repeat the entire finding block for each issue, replacing `[P1]` with its severity:
+### Lens: <lens_id>
 - Inspected scope: `<exact files / commits / read-only commands checked>`
 - Findings:
   - `[P1]` `<concise title in Output language>`
@@ -92,13 +92,13 @@ Use when the previous round returned no usable `session_id` and the user asks a 
 
 ## 3. Final Report Schema (Host-Grounded Output)
 
-**Runtime anomalies** go directly beneath the Provenance summary. In both Standard and Compact modes, write one line for every `failed`, `timeout`, `timeout_partial`, retry, or salvage round (including successful recoveries), stating the Reviewer, affected Lenses, phase, log-confirmed cause from runner events/logs, and outcome (including uncovered Lenses). State only causes confirmed by logs or runner output.
+**Runtime anomalies** go directly beneath the Provenance summary. In both Standard and Compact modes, write one line for every `incomplete`, `cancelled`, `failed`, `timeout`, `timeout_partial`, retry, or salvage round (including successful recoveries), stating the Reviewer, affected Lenses, phase, log-confirmed cause from runner events/logs, and outcome (including uncovered Lenses). State only causes confirmed by logs or runner output.
 
 For `codex_input_mode: supplied`, keep `cross-agent` and identify Codex as reviewing the supplied materials only. Record missing context, omitted files and incomplete checks even if the command succeeded. A failed dispatch gets no review credit. Label any explicitly authorized local replacement separately. Never count a failed Reviewer toward `Consensus`.
 
 Provenance metrics (`Session ID`, steps/tool calls, duration/usage) reflect the accepted run (noting `(round1+salvage)` when applicable). Ground partial findings from `timeout_partial` normally and mark uncovered Lenses explicitly.
 
-Lead with conclusions. Omit empty sections. Show cross-checks and Consensus/Unique labels only for multiple Reviewers. Count each confirmed defect once under its primary Lens. Exclude unresolved claims, unchecked claims and refutations from defect counts and fixes. Mark coverage gaps explicitly even on `success`.
+Lead with conclusions. Omit empty sections. Show cross-checks and Consensus/Unique labels only for multiple Reviewers. Count each confirmed defect once under its primary Lens. Exclude unresolved claims, unchecked claims and refutations from defect counts and fixes. For multi-Reviewer Cold reviews, reconcile `coverage` with the actual Lens criteria and any local checks. Show completed Reviewers, distinct known model count and gaps by Lens. Mark zero completions `Uncovered` and one known model as single-model coverage. Identify unknown models separately. Count retries and salvage only once. Coverage and agreement on a finding are separate judgments.
 
 - **Standard Mode** applies to multiple Reviewers or multiple Lenses, except for Follow-ups.
 - **Compact Mode** (any Follow-up, or a single Lens reviewed locally or by one Reviewer): compress Provenance into a 2-line header, omit the Summary table, and go straight to verified findings (or follow-up verdict), unresolved or refuted claims, and next steps. Preserve coverage gaps and anomalies.
@@ -125,6 +125,11 @@ Lead with conclusions. Omit empty sections. Show cross-checks and Consensus/Uniq
 
 <!-- Retain only when >= 2 Reviewers participated -->
 ### Multi-Reviewer Cross-Check
+
+| Lens | Completed Reviewers | Distinct models | Gaps |
+| :--- | :--- | ---: | :--- |
+| `<lens_id>` | `<Batch IDs and models>` | <count> | <single-model coverage, missing evidence or unsuccessful Batches> |
+
 - **Consensus**: `<finding IDs raised independently by >= 2 Reviewers>`
 - **Unique (`<cli-a>`)**: `<finding IDs>`
 - **Unique (`<cli-b>`)**: `<finding IDs>`
