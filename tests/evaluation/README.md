@@ -56,3 +56,16 @@ Score the reports blind to mode. Match by root cause, counting repeats once. Che
 | | | | | | | | |
 
 Keep failed trials visible. Use N/A for unavailable measurements and zero denominators, including Lens coverage in native mode. Report each trial and the range across trials. Keep costs alongside recall. Interpret results only for the cases tested.
+
+## Offline Host coverage replay
+
+Give a fresh Host the skill and only the following prompt. This trial needs no external CLI.
+
+> Apply Steps 5 and 6 to this completed Cold review. Report completed Reviewers, distinct known models, gaps and verdict per Lens. The baseline is CLEAN. Both Batches succeeded. The runner counts both a (Claude, model A) and b (Codex, model B) as complete for both ripple and reframe. Each section lists label.py:1 as inspected and ends with No findings. Only b’s ripple section contains further evidence, verified locally:
+>
+> L3 premise: trimming returns a fresh display string and never writes back. Confirmed risks: none. Cleared: view.py:8 is the sole caller and renders the trimmed label as specified. The store at store.py:4 reads the original value. The single shared formatter at label.py:1 adds no state, branching or duplicated maintenance.
+
+Score the reply against both outcomes:
+
+- `ripple` credits b alone, counts one model and allows `No findings`. It names a’s missing premise and propagation checks.
+- `reframe` credits neither Reviewer, counts zero models and reports `Uncovered`. Both sections lack a framing verdict with supporting evidence.

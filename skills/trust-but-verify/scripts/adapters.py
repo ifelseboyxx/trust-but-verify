@@ -50,6 +50,7 @@ class AdapterRequest:
     allow_nested_sandbox_fallback: bool = False
     config_path: Path | None = None
     targets: list[str] = field(default_factory=list)
+    model_source: str = ""
 
 
 def _optional_str(entry: dict[str, Any], key: str, job_id: str) -> str:
@@ -136,15 +137,29 @@ def parse_job_entry(
         for path in targets
     ):
         raise ValueError(f"job {job_id}: targets must be repository-relative files")
+    cli = entry["cli"].strip()
+    model = _optional_str(entry, "model", job_id)
+    model_source = _optional_str(entry, "model_source", job_id)
+    if model_source:
+        if not model.strip():
+            raise ValueError(f"job {job_id}: model_source requires a model")
+        sources = {"user config"}
+        if cli == "opencode" and models.MODEL_ID.fullmatch(model):
+            sources.update((models.OPENCODE_MODEL, models.OPENCODE_SMALL_MODEL, models.DISCOVERY))
+        if previous_digest:
+            sources.add("previous run")
+        if model_source not in sources:
+            raise ValueError(f"job {job_id}: invalid model_source for {cli}")
     return AdapterRequest(
         targets=targets,
         job_id=job_id,
-        cli=entry["cli"].strip(),
+        cli=cli,
         repo_root=repo_root,
         work_dir=work_dir,
         brief_path=brief,
         diff_path=diff,
-        model=_optional_str(entry, "model", job_id),
+        model=model,
+        model_source=model_source,
         effort=_optional_str(entry, "effort", job_id),
         depth=depth,
         lenses=lenses,
@@ -175,7 +190,7 @@ def build_job_result(
         "version": "",
         "session_id": "",
         "model": req.model or "CLI default",
-        "model_source": "explicit" if req.model else "CLI default",
+        "model_source": req.model_source or ("explicit" if req.model else "CLI default"),
         "effort": req.effort or "CLI default",
         "effort_source": "explicit" if req.effort else "CLI default",
         "notes": [],
@@ -380,7 +395,10 @@ def run_adapter(
         status = "incomplete"
     eff_used = raw.get("effective_effort", resolved_effort)
     model_val, model_src = _resolve_provenance(
-        str(raw.get("model") or ""), resolved_model, model_source, str(raw.get("local_model") or local_model)
+        str(raw.get("model") or ""),
+        resolved_model,
+        req.model_source or model_source,
+        str(raw.get("local_model") or local_model),
     )
     effort_val, effort_src = _resolve_provenance(
         str(raw.get("effort") or raw.get("parsed_effort") or ""),

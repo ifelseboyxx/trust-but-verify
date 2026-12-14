@@ -140,6 +140,9 @@ def coverage(results: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
 def _fingerprint(req: adapters.AdapterRequest) -> str:
     # A timeout changes how long we wait, not which review the evidence belongs to.
     inputs = {**vars(req), "timeout_sec": None}
+    # Jobs without probe metadata keep the fingerprints of retained runs.
+    if not req.model_source:
+        del inputs["model_source"]
     digest = hashlib.sha256(json.dumps(inputs, default=str, sort_keys=True).encode())
     for path in (req.brief_path, req.diff_path):
         if path:

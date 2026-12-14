@@ -64,9 +64,9 @@
 
 ### 04. 执行过程与覆盖溯源
 
-每份报告开头都会写明执行模式（`cross-agent`、`local-subagent` 或 `local-inline`），多端模式下直接从输出流解析实际 CLI 版本、`session_id`、模型名、推理档位、耗时、步数与工具调用数、Token 用量。模型与档位严格按五级来源链填充（`parsed > explicit > user config > local config > CLI default`），绝不靠猜。超时截断（`timeout_partial`）、重试、补救轮次、漏审透镜（`missing_lenses`）与内置基线回退（`Lens Fallback`）都会紧贴溯源表下方逐条列清。
+每份报告开头都会写明执行模式（`cross-agent`、`local-subagent` 或 `local-inline`），多端模式下直接从输出流解析实际 CLI 版本、`session_id`、模型名、推理档位、耗时、步数与工具调用数、Token 用量。模型和档位优先采用审查端实际输出（`parsed`），其次是本次选定的设置、本地 CLI 配置（`local config`）和 `CLI default`。宿主将 `probe` 返回的非空模型 ID 连同 `model_source`（`user config`、`opencode.model`、`opencode.small_model` 或 `discovery`）写入 `jobs.json`。单独传入的模型记为 `explicit`，追问时沿用的模型记为 `previous run`。超时截断（`timeout_partial`）、重试、补救轮次、漏审透镜（`missing_lenses`）与内置基线回退（`Lens Fallback`）都会紧贴溯源表下方逐条列清。
 
-冷审时，`results` 中的批次只有在所有指定章节通过结构检查时才返回 `success`。正常退出但未交付完整报告的批次标为 `incomplete`。每节的 `lens_coverage` 分为完整（`complete`）、有明确证据缺口（`partial`）、缺节（`missing`）和结构不完整（`malformed`）。`missing_lenses` 只列缺节。顶层 `coverage` 按透镜列出完成的批次、已知模型去重数和单模型覆盖。宿主核实证据和独立性，追问单独核验直接答复。
+冷审时，`results` 中的批次只有在所有指定章节通过结构检查时才返回 `success`。正常退出但未交付完整报告的批次标为 `incomplete`。每节的 `lens_coverage` 分为完整（`complete`）、有明确证据缺口（`partial`）、缺节（`missing`）和结构不完整（`malformed`）。`missing_lenses` 只列缺节。顶层 `coverage` 按透镜汇总章节结构的完整性。宿主按透镜的完成标准逐项核对证据，将缺少证据的任务标为 `Uncovered`，重新统计完成审查的审查端和去重后的已知模型数。部分交付中有证据支持的发现仍可单独核实。追问单独核验直接答复。
 
 OpenCode 首轮最多 24 步。冷审结束时若仍有章节缺失或结构不完整，执行器可在原会话中关闭工具补写一次，最多额外用时 420 秒，保留首轮发现。超时后有可用文本的批次仍标为 `timeout_partial`。Grok 分别报告超时无输出、超时输出截断和 JSON 无效。
 

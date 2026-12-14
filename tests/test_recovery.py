@@ -135,6 +135,10 @@ print(json.dumps({"text":"### Lens: security\\nInspected scope: file:1\\nNo find
             patch("registry.probe_local_cli", return_value={}),
         ):
             first = self.call(0, *self.run_args)
+            self.entries[0]["model_source"] = "user config"
+            self.jobs.write_text(json.dumps(self.entries))
+            self.call(1, *self.run_args, "--only", "slow")
+            del self.entries[0]["model_source"]
             self.entries[0]["model"] = "replacement"
             self.jobs.write_text(json.dumps(self.entries))
             self.call(1, *self.run_args, "--only", "slow")
@@ -286,6 +290,75 @@ print(json.dumps({"text":"### Lens: security\\nInspected scope: file:1\\nNo find
         self.assertTrue(data["user_config"]["loaded"])
         self.assertEqual(data["reviewers"]["team"]["model"], "route/team/custom")
         self.assertEqual(data["reviewers"]["team"]["model_source"], "user config")
+
+    def test_probe_model_sources_survive_dispatch_until_reviewer_reports_a_model(self):
+        self.configure(
+            model="route/main/one",
+            small_model="route/team/flash",
+            provider={"route": {"models": {"other/one": {}}}},
+        )
+        config = self.root / "probe.json"
+        config.write_text(json.dumps({"aliases": {"fast": "claude:alias"}, "reviewers": {"claude": {"model": "base"}}}))
+        names = ["fast", "claude", "main", "team", "other"]
+        resolved = self.probe(",".join(names), offline=True)["reviewers"]
+        jobs = []
+        for name in names:
+            selection = {key: resolved[name][key] for key in ("cli", "model", "model_source")}
+            jobs.append({**self.entries[1], **selection, "id": name})
+        jobs.append({**self.entries[1], "cli": "claude", "model": "base", "id": "override"})
+        jobs.append({**jobs[0], "id": "observed"})
+        self.jobs.write_text(json.dumps(jobs))
+
+        def review(req, *args, **kwargs):
+            model = "actual" if req.job_id == "observed" else ""
+            return {
+                "status": "success",
+                "model": model,
+                "report": "### Lens: security\nInspected scope: file\nNo findings",
+            }
+
+        with (
+            patch("pathlib.Path.home", return_value=self.root),
+            patch("registry.resolve_binary", return_value="fake"),
+            patch("models.catalog", return_value=None),
+            patch.dict("adapters.DISPATCH", {"claude": review, "opencode": review}),
+        ):
+            results = self.call(0, *self.run_args[:-1], str(config))["results"]
+        self.assertEqual(
+            [(r["model"], r["model_source"]) for r in results],
+            [
+                ("alias", "user config"),
+                ("base", "user config"),
+                ("route/main/one", "opencode.model"),
+                ("route/team/flash", "opencode.small_model"),
+                ("route/other/one", "discovery"),
+                ("base", "explicit"),
+                ("actual", "parsed"),
+            ],
+        )
+
+    def test_reject_invalid_model_sources_before_dispatch(self):
+        for model, source in (
+            ("beta", "parsed"),
+            ("route/beta", "discovery"),
+            (" ", "user config"),
+            ("beta", 7),
+            ("beta", "previous run"),
+        ):
+            with self.subTest(source=source), patch("dispatch.execute") as execute:
+                self.jobs.write_text(json.dumps([{**self.entries[0], "model": model, "model_source": source}]))
+                self.call(1, *self.run_args)
+                execute.assert_not_called()
+
+    def test_follow_up_keeps_inherited_model_source_on_launch_failure(self):
+        digest = json.loads((self.work / "baseline.json").read_text())["digest"]
+        job = {**self.entries[0], "previous_digest": digest, "model_source": "previous run"}
+        self.jobs.write_text(json.dumps([job]))
+        with patch("registry.resolve_binary", return_value=None), patch("registry.probe_local_cli", return_value={}):
+            result = self.call(0, *self.run_args)["results"][0]
+        self.assertEqual(
+            (result["status"], result["model"], result["model_source"]), ("failed", "beta", "previous run")
+        )
 
     def test_inventory_and_config_errors_remain_visible(self):
         (self.root / "probe.json").write_text("{invalid")

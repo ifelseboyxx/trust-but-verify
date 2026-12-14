@@ -15,6 +15,9 @@ DISCOVERY_TIMEOUT_SEC = 15.0
 MAX_ERROR_CHARS = 200
 PROVIDER = re.compile(r"[^\s/-][^\s/]*")
 MODEL_ID = re.compile(PROVIDER.pattern + r"(?:/[^\s/]+)+")
+OPENCODE_MODEL = "opencode.model"
+OPENCODE_SMALL_MODEL = "opencode.small_model"
+DISCOVERY = "discovery"
 
 
 @dataclass
@@ -74,8 +77,8 @@ def resolve_name(name: str, info: dict[str, Any]) -> dict[str, Any]:
     # Only a named model family can use the small-model preference. Bare OpenCode keeps its own default.
     preferred = (
         ("user config", info.get("user_config", {}).get("model")),
-        ("opencode.model", info.get("local_config_model")),
-        ("opencode.small_model", info.get("local_small_model")),
+        (OPENCODE_MODEL, info.get("local_config_model")),
+        (OPENCODE_SMALL_MODEL, info.get("local_small_model")),
     )
     names = list(info.get("available_models", []))
     if info.get("offline"):
@@ -85,7 +88,7 @@ def resolve_name(name: str, info: dict[str, Any]) -> dict[str, Any]:
         if model in matches:
             return {"status": "resolved", "model": model, "model_source": source}
     if len(matches) == 1:
-        return {"status": "resolved", "model": matches[0], "model_source": "discovery"}
+        return {"status": "resolved", "model": matches[0], "model_source": DISCOVERY}
     return {"status": "ambiguous" if matches else "not_found", "candidates": matches}
 
 
