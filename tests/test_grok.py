@@ -107,3 +107,15 @@ class GrokTests(unittest.TestCase):
             self.assertEqual(info["runtime_compatibility"], "unknown")
             run.return_value = (124, "", "", True)
             self.assertEqual(grok_adapter.probe("grok")["flag_support"], "unknown")
+
+    def test_timeout_diagnostics_distinguish_empty_and_truncated_output(self):
+        for raw, timed_out, issue in (
+            ("", True, "timeout_no_output"),
+            ('{"thought":"private', True, "timeout_truncated_output"),
+            ("invalid", False, "invalid_json"),
+        ):
+            parsed = grok_adapter.parse_grok_output(124 if timed_out else 1, timed_out, raw)
+            self.assertEqual(parsed["status"], "timeout" if timed_out else "failed")
+            self.assertEqual(parsed["output_issue"], issue)
+            self.assertIn(issue, parsed["anomalies"][0])
+            self.assertNotIn("private", str(parsed))

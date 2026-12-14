@@ -8,6 +8,7 @@ from typing import Any
 
 import parsers
 import process_exec as pexec
+import progress
 import registry
 import safe_io
 import session_store
@@ -76,6 +77,8 @@ def run_agy(
 
     model_for_suffix = resolved_model or local_model
     suffix_effort = registry.extract_agy_effort_suffix(model_for_suffix)
+    if suffix_effort:
+        progress.notify("settings", effort=suffix_effort)
     notes: list[str] = []
     effective_effort = resolved_effort
     if resolved_effort and suffix_effort:
@@ -95,6 +98,7 @@ def run_agy(
     cap_trunc: list[bool] = []
     rc, stdout, stderr, timed_out = pexec.run_capture(
         cmd,
+        phase="running",
         cwd=req.repo_root,
         env=pexec.build_child_env(target_cli="agy"),
         stdin_text=None,
@@ -212,6 +216,8 @@ def run_mcode(
     ]
     if resolved_model:
         cmd += ["--model", resolved_model]
+    if effort_to_pass != resolved_effort:
+        progress.notify("settings", effort=effort_to_pass or "CLI default")
     if effort_to_pass:
         cmd += ["--effort", effort_to_pass]
     if req.resume_session:
@@ -224,6 +230,7 @@ def run_mcode(
     cap_trunc: list[bool] = []
     rc, stdout, stderr, timed_out = pexec.run_capture(
         cmd,
+        phase="running",
         cwd=req.repo_root,
         env=pexec.build_child_env(target_cli="mcode"),
         stdin_text=stdin_text,

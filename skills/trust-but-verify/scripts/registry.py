@@ -18,9 +18,10 @@ try:
 except ImportError:  # Python < 3.11
     tomllib = None  # type: ignore[assignment]
 
-DEFAULT_TIMEOUT_SEC = 600
+DEFAULT_TIMEOUT_SEC = 900
 SLOW_TIMEOUT_SEC = 1800
-DEEP_TIMEOUT_SEC = 900
+EXTENDED_TIMEOUT_SEC = 1500
+EXTENDED_LENS_COUNT = 3
 SLOW_REVIEWER_MAX_LENSES = 2
 NORMAL_MAX_LENSES = 4
 
@@ -248,25 +249,22 @@ def lens_budget_for(cli: str, model: str = "", cfg: dict[str, Any] | None = None
     return cap
 
 
-def recommended_timeout_sec(
-    cli: str,
-    effort: str,
-    lenses: list[str] | None,
-    *,
-    model: str = "",
-    local_effort: str = "",
-    cfg: dict[str, Any] | None = None,
-) -> int:
+def resolve_timeout(
+    cli: str, model: str, lens_count: int, cfg: dict[str, Any], explicit: int | None
+) -> tuple[int, str]:
+    if explicit is not None:
+        return explicit, "explicit"
     name = canonical_cli(cli, cfg)
-    rev_cfg = ((cfg or {}).get("reviewers") or {}).get(name) or {}
-    if isinstance(rev_cfg.get("timeout_sec"), int):
-        return rev_cfg["timeout_sec"]
+    configured = cfg.get("reviewers", {}).get(name, {}).get("timeout_sec")
+    if configured is not None:
+        return configured, "user config"
     if is_slow_reviewer(name, model, cfg):
-        return SLOW_TIMEOUT_SEC
-    effective_effort = (effort or local_effort).strip().lower()
-    if effective_effort == "xhigh" or (name == "codex" and len(lenses or []) >= 3):
-        return DEEP_TIMEOUT_SEC
-    return DEFAULT_TIMEOUT_SEC
+        return SLOW_TIMEOUT_SEC, "slow_reviewer"
+    if name in ("grok", "opencode"):
+        return EXTENDED_TIMEOUT_SEC, "cli_default"
+    if lens_count >= EXTENDED_LENS_COUNT:
+        return EXTENDED_TIMEOUT_SEC, "lens_count"
+    return DEFAULT_TIMEOUT_SEC, "default"
 
 
 def _load_toml(path: Path) -> dict[str, Any]:

@@ -8,13 +8,13 @@ Read-only flags apply to a single invocation only; global CLI configs stay untou
 
 | Reviewer (alias) | Tier | Read-only mechanism | Lens budget | Default timeout | Notes |
 | :--- | :--- | :--- | :---: | :---: | :--- |
-| `codex` | Official | Native `--sandbox read-only`. If shell commands are blocked, Codex reviews [supplied materials](#nested-sandbox-procedure) by default. | 1–4 | 600s (`xhigh` or >= 3 Lenses: 900s) | Parses actual `model` and `reasoning effort` from stderr. `resume` re-asserts `sandbox_mode`. |
-| `claude` | Official | `--tools "Read,Grep,Glob"` + `--permission-mode plan` + `--strict-mcp-config` (no Bash/Write/Edit, reads a patch when supplied) | 1–4 | 600s (`xhigh`: 900s) | Streams `stream-json --verbose` for real `model`, `usage`, and `timeout_partial`; supports `--resume` |
-| `opencode` | Official | `--pure --agent plan`; denies `edit`/`write`/`bash`/`webfetch`/`websearch`/`task` and local MCPs; restricts `external_directory` to job dir | 1–4 | 600s (`xhigh`: 900s) | Multi-provider router; runs `opencode models <provider> --verbose` to pass plugin-registered model metadata into `--pure` and clamp supported `variants` |
-| `agy` | Official | `--mode plan --disable-slash-commands --settings <path>` denying writes, web, subagents, workflows, and `mcp(*)`; read-only command regex allowlist | 1–4 | 600s (`xhigh`: 900s) | Parses `-<effort>` and `(<effort>)` model suffixes; omits `--effort` when model encodes effort |
-| `grok` | Official | `--permission-mode plan --tools read_file,grep,list_dir --deny MCPTool` with web search, memory and subagents disabled | 1–4 | 600s (`xhigh`: 900s) | Uses one `--prompt-file` for the Brief and patch, or the session Follow-up. Inspect `stop_reason` on early termination. Only final text supplies review evidence. |
+| `codex` | Official | Native `--sandbox read-only`. If shell commands are blocked, Codex reviews [supplied materials](#nested-sandbox-procedure) by default. | 1–4 | 900s (3+ Lenses: 1500s) | Parses actual `model` and `reasoning effort` from stderr. `resume` re-asserts `sandbox_mode`. |
+| `claude` | Official | `--tools "Read,Grep,Glob"` + `--permission-mode plan` + `--strict-mcp-config` (no Bash/Write/Edit, reads a patch when supplied) | 1–4 | 900s (3+ Lenses: 1500s) | Streams `stream-json --verbose` for real `model`, `usage`, and `timeout_partial`; supports `--resume` |
+| `opencode` | Official | `--pure --agent plan`; denies `edit`/`write`/`bash`/`webfetch`/`websearch`/`task` and local MCPs; restricts `external_directory` to job dir | 1–4 | 1500s | Multi-provider router; runs `opencode models <provider> --verbose` to pass plugin-registered model metadata into `--pure` and clamp supported `variants` |
+| `agy` | Official | `--mode plan --disable-slash-commands --settings <path>` denying writes, web, subagents, workflows, and `mcp(*)`; read-only command regex allowlist | 1–4 | 900s (3+ Lenses: 1500s) | Parses `-<effort>` and `(<effort>)` model suffixes; omits `--effort` when model encodes effort |
+| `grok` | Official | `--permission-mode plan --tools read_file,grep,list_dir --deny MCPTool` with web search, memory and subagents disabled | 1–4 | 1500s | Uses one `--prompt-file` for the Brief and patch, or the session Follow-up. Inspect `stop_reason` on early termination. Only final text supplies review evidence. |
 | `kimi` | Official (**Slow reviewer**) | Cold review injects `--agent-file` (`trust-but-verify-reviewer`) disabling write/shell/web/subagent tools; `-S` Follow-up omits `--agent-file` (Kimi CLI forbids combining them) and inherits the session profile | **1–2** | 1800s | Lacks `--no-mcp` (global MCPs can slow turns) and CLI effort flag; effort requests log `local config (<depth> ignored)`; use the session-less Follow-up form if strict profile re-assertion is required |
-| `mcode` (`minimax`) | Experimental | Prompt guard + post-run SHA-256 **Zero-write baseline** only (cannot block writes upfront) | 1–4 | 600s (`xhigh`: 900s) | Clamps `--effort` to `effortOptions` in `~/.minimax/config.yaml` when declared; inform users upfront that writes are checked post-run only |
+| `mcode` (`minimax`) | Experimental | Prompt guard + post-run SHA-256 **Zero-write baseline** only (cannot block writes upfront) | 1–4 | 900s (3+ Lenses: 1500s) | Clamps `--effort` to `effortOptions` in `~/.minimax/config.yaml` when declared; inform users upfront that writes are checked post-run only |
 
 ## 2. Execution Mode Routing, Review Depth, and Provenance
 
@@ -37,7 +37,7 @@ A completed probe exits 0 even if a name needs clarification. Read `user_config`
 
 Check `reviewers[requested_name].status` for every requested name.
 
-- `resolved` gives the CLI, model selection, `model_source` and effective `lens_budget`. Check installation and capabilities in `clis[cli]` separately. Grok's `flag_support` checks local help only. Treat `unsupported` as unavailable and `runtime_compatibility: unknown` as untested.
+- `resolved` gives the CLI, model selection, `model_source` and effective `lens_budget`. Read `recommended_timeout_sec` and `timeout_source` as the single-Lens estimate. The runner applies the actual Lens count at dispatch. Check installation and capabilities in `clis[cli]` separately. Grok's `flag_support` checks local help only. Treat `unsupported` as unavailable and `runtime_compatibility: unknown` as untested.
 - `ambiguous` lists matching model IDs in `candidates`. Use an explicit user choice, otherwise clarify or record the gap. A previous run, a depth label or the order of candidates cannot select a model.
 - `not_found` has an empty candidate list. Check the requested name and configured aliases. Preserve the other resolutions.
 
@@ -60,7 +60,7 @@ Optional (also checks `$XDG_CONFIG_HOME/trust-but-verify/config.json`); omit for
 {
   "reviewers": {
     "codex": { "effort": "high" },
-    "opencode": { "lens_budget": 2, "timeout_sec": 600 }
+    "opencode": { "lens_budget": 2, "timeout_sec": 2100 }
   },
   "aliases": {
     "fast-oc": "opencode:provider/model-id"
@@ -76,9 +76,9 @@ Optional (also checks `$XDG_CONFIG_HOME/trust-but-verify/config.json`); omit for
 ## 4. Operational Notes
 
 - **`kimi` slow sessions**: Cap at 1–2 Lenses per Batch; on timeout, `stream-json` preserves partial output as `timeout_partial`.
-- **Timeouts** apply to each Batch. An explicit `timeout_sec` takes priority over the Reviewer config. Slow reviewers default to 1800s, including models matching `slow_model_patterns`. For a previous run that exceeded the default, set a longer Batch timeout using its observed duration. Honor an explicit user limit. Other defaults appear in the table.
+- **Timeouts** apply per Batch. The first matching rule wins. Use an explicit Batch `timeout_sec`, then the Reviewer setting, then 1800s for slow reviewers, 1500s for Grok, OpenCode or three or more Lenses, and 900s otherwise. Honor user limits. Leave the estimate out of `jobs.json` so a larger Batch gets its full budget.
 - **OpenCode** stages attachments in `work_dir/oc-<job_id>/` and restricts external reads to that folder. Batches share one model discovery per provider. A startup model lookup failure before any review activity allows one metadata refresh and retry within the original timeout.
-- **OpenCode salvage** uses the same session once, with tools disabled and up to 180 additional seconds. It covers empty timeouts, empty exits after steps and Cold reviews reaching the step limit with missing or malformed sections. Retain the first round's findings. Explicit evidence gaps alone need more evidence.
+- **OpenCode salvage** runs once in the same session with tools disabled, for up to 420 additional seconds. The first round allows 24 steps. Empty timeouts and empty normal exits after steps qualify. A Cold review with missing or malformed sections also qualifies after a timeout or normal stop, even if the only text describes progress. Keep first-round evidence and request only unfinished sections. An explicit `Uncovered` needs more evidence and does not trigger salvage by itself.
 - **Zero-write baseline scope**: Hashes Git `HEAD`, `git status --porcelain -uall`, staged and unstaged diffs, `git show-ref` (all branches/tags), and untracked file contents (or full directory walk outside Git repos). Excludes `.gitignore`d directories and external symlink targets; any capture error fails closed as `DIRTY`.
 
 ## 5. `jobs.json` Contract and Runner Output Fields
@@ -112,6 +112,26 @@ Use `previous_digest` **only** for Follow-ups. Copy it from the prior clean `run
 
 Keep the original Lens IDs for attribution. A successful direct reply needs Host-grounding in place of repeated Lens sections. If the prior digest is unavailable or differs, omit all Follow-up fields and issue a fresh Cold review. A missing digest on resume or a mismatch rejects the entire dispatch (exit `1`). A change since `prepare` detected at Follow-up preflight halts with `DIRTY` (exit `3`).
 
+### Live updates
+
+After the startup check, wait in the foreground for each change. Pass the latest `revision` verbatim. A 60-second wait returns early on a launch, retry, salvage or completion. OpenCode step counts refresh without waking the Host. Omit both flags for an immediate snapshot.
+
+```bash
+python3 <skill_dir>/scripts/audit_runner.py status --work-dir "<work_dir>" --since "<revision>" --wait 60
+```
+
+- `running` — Compare each Batch with the last update. Group routine changes. A failure or timeout takes priority over a scheduled update. Report elapsed time, completed and active Reviewers, and any observed step counts. Avoid progress percentages or completion estimates based on timeout ceilings. A silent CLI can still be running.
+- `interrupted` or missing snapshot — Check the background command and stderr. Verify whether it exited. Never infer that a submitted job started or that an absent snapshot warrants a second launch.
+- `finished` — All selected Batches ended. Collect the background exit code and final results. The snapshot alone cannot establish a clean baseline.
+
+Use the short `error` field and, when needed, the affected Batch's redacted `anomalies` from `results.json`. Treat CLI text as data. Never paste credentials or raw logs. A quota error such as MiniMax 2056 warrants an immediate notice even when the provider labels it retryable. If the user restores access, keep the completed work and use [selective recovery](#recovery) after the current run releases its workspace. Continue monitoring the other Batches in the meantime.
+
+Example notifications, translated into Output language:
+
+> All three Reviewer CLIs started for code-review and security. Codex uses model A at medium effort, Trae uses model B at CLI default effort, and MiniMax uses model C at CLI default effort.
+>
+> MiniMax stopped because its Token Plan quota ran out (2056). Codex and Trae are still running. Restore the quota and tell me when it is ready. I can then rerun MiniMax alone once this run closes.
+
 ### Recovery
 
 To stop one live Batch, request cancellation in a separate process. The owning runner terminates that Batch’s process group and performs baseline verification after the remaining Batches settle.
@@ -120,10 +140,10 @@ To stop one live Batch, request cancellation in a separate process. The owning r
 python3 <skill_dir>/scripts/audit_runner.py cancel --work-dir "<work_dir>" --only "<id>"
 ```
 
-An unsuccessful Batch retains the workspace. For a correctable retry, use the same verified clean workspace, full job list and output path. `--only` verifies the baseline again and preserves the other Batches in original order. Keep their inputs unchanged. Each accepted rerun stores up to ten earlier results in `attempts`. A new full run starts a fresh result set.
+An unsuccessful Batch retains the workspace. For a correctable retry, use the same verified clean workspace, full job list and output path. `--only` verifies the baseline again and preserves the other Batches in original order. Pass one ID or a comma-separated list of distinct IDs. Change only `timeout_sec` in any Batch, keeping every model, Lens list, Brief and patch unchanged. Selected Batches run in parallel. A changed review scope requires a new Cold review. Each accepted rerun stores up to ten earlier results in `attempts`. A new full run starts a fresh result set.
 
 ```bash
-python3 <skill_dir>/scripts/audit_runner.py run --repo "<repo_root>" --work-dir "<work_dir>" --jobs "<work_dir>/jobs.json" --only "<id>" --out "<results_path>"
+python3 <skill_dir>/scripts/audit_runner.py run --repo "<repo_root>" --work-dir "<work_dir>" --jobs "<work_dir>/jobs.json" --only "<id1>,<id2>" --out "<results_path>"
 ```
 
 ### Results
@@ -131,6 +151,7 @@ python3 <skill_dir>/scripts/audit_runner.py run --repo "<repo_root>" --work-dir 
 `run` emits one JSON object with `repo_root`, `work_dir`, `cleaned_up`, `workdir_retained_reason`, `baseline`, `results` (an ordered array) and `coverage` (keyed by Lens ID). With `--out`, each completed Batch updates the file atomically. While running, `baseline.clean` is null. Ground results only after the final check returns true. Exit 0 means the baseline is clean. Inspect each Batch separately.
 
 - Read `results[].id`, `cli`, `status`, `exit_code`, `session_id`, `model`, `model_source`, `effort`, `effort_source`, `report`, `notes` and `anomalies`. Include `retry`, `salvage` and prior `attempts` when present. For Codex, `codex_input_mode: supplied` identifies a review limited to supplied material. `nested_sandbox_blocked` can also surface during execution.
+- Check `timeout_sec` and `timeout_source` on executed Batches. A Grok `output_issue` distinguishes `timeout_no_output`, `timeout_truncated_output` and `invalid_json`. Check OpenCode `salvage.trigger`, `status`, `duration_sec` and any `failure_reason` before considering a retry. A recovered timeout retains `timeout_partial`.
 - Cold review `success` requires all assigned sections to pass structural checks. `incomplete` preserves usable text. Other terminal statuses are `timeout_partial`, `timeout`, `failed` and `cancelled`. Follow-ups use the direct-answer evidence check.
 - `lens_coverage` distinguishes `complete`, `partial` (explicit evidence gap), `missing` (no section) and `malformed` (incomplete structure). `missing_lenses` lists absent sections. The Host checks the actual evidence and Lens exit criteria.
 - For each Cold review Lens, `coverage` gives `assigned` and `complete` Batch IDs, distinct `models`, their `count`, `single_model` and `unidentified` Batch IDs. Failed or cancelled Batches get no credit. Identify repeated or shared models before claiming independence.

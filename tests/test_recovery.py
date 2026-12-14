@@ -103,6 +103,43 @@ print(json.dumps({"text":"### Lens: security\\nInspected scope: file:1\\nNo find
             self.assertEqual(again["results"][0]["attempts"][0]["status"], "incomplete")
             self.assertEqual(again, json.loads(self.output.read_text()))
 
+    def test_timeout_changes_and_parallel_selective_reruns(self):
+        with (
+            patch("registry.resolve_binary", return_value=str(self.binary)),
+            patch("registry.probe_local_cli", return_value={}),
+        ):
+            first = self.call(0, *self.run_args)
+            (self.root / "repeat").unlink()
+            for entry in self.entries:
+                entry["timeout_sec"] = 1500
+            self.jobs.write_text(json.dumps(self.entries))
+            for ids in ("slow,", "slow,slow", "slow,unknown", ""):
+                self.call(1, *self.run_args, "--only", ids)
+            one = self.call(0, *self.run_args, "--only", "slow")
+            self.assertEqual(one["results"][1:], first["results"][1:])
+            (self.root / "fixed").touch()
+            again = self.call(0, *self.run_args, "--only", "fast,slow")
+            slow, fast, repeat = again["results"]
+            self.assertEqual([slow["id"], fast["id"]], ["slow", "fast"])
+            self.assertEqual(repeat, first["results"][2])
+            self.assertFalse((self.root / "repeat").exists())
+            self.assertEqual(slow["status"], "success")
+            self.assertEqual([r["timeout_sec"] for r in slow["attempts"]], [5400, 1500])
+            self.assertEqual(fast["attempts"], [first["results"][1]])
+            self.assertEqual((fast["timeout_sec"], fast["timeout_source"]), (1500, "explicit"))
+            self.assertEqual(again, json.loads(self.output.read_text()))
+
+    def test_selected_input_change_is_not_a_timeout_retry(self):
+        with (
+            patch("registry.resolve_binary", return_value=str(self.binary)),
+            patch("registry.probe_local_cli", return_value={}),
+        ):
+            first = self.call(0, *self.run_args)
+            self.entries[0]["model"] = "replacement"
+            self.jobs.write_text(json.dumps(self.entries))
+            self.call(1, *self.run_args, "--only", "slow")
+            self.assertEqual(first, json.loads(self.output.read_text()))
+
     def test_rerun_refuses_dirty_workspace(self):
         with (
             patch("registry.resolve_binary", return_value=str(self.binary)),
@@ -170,12 +207,22 @@ print(json.dumps({"text":"### Lens: security\\nInspected scope: file:1\\nNo find
                 if proc.poll() is not None:
                     self.fail(proc.communicate())
                 self.assertIsNone(json.loads(self.output.read_text())["baseline"]["clean"])
+                status_args = ["status", "--work-dir", str(self.work)]
+                live = self.call(0, *status_args, "--wait", "2")
+                self.assertEqual(live["state"], "running")
+                self.assertEqual(live["batches"][0]["status"], "running")
+                self.assertTrue(live["batches"][0]["started"])
+                self.assertNotIn("report", json.dumps(live))
                 self.call(0, "cancel", "--work-dir", str(self.work), "--only", "slow")
                 out, err = proc.communicate(timeout=5)
                 self.assertEqual(proc.returncode, 0, err)
                 result = json.loads(out)
                 self.assertTrue(result["baseline"]["clean"])
                 self.assertEqual([r["status"] for r in result["results"]], ["cancelled", "success", "success"])
+                done = self.call(0, *status_args, "--since", live["revision"], "--wait", "2")
+                self.assertEqual(done["state"], "finished")
+                self.assertEqual([r["status"] for r in done["batches"]], ["cancelled", "success", "success"])
+                self.assertIn("slow started", err)
                 self.call(1, "cancel", "--work-dir", str(self.work), "--only", "slow")
             finally:
                 if proc.poll() is None:
@@ -223,6 +270,9 @@ print(json.dumps({"text":"### Lens: security\\nInspected scope: file:1\\nNo find
         reviewers = data["reviewers"]
         self.assertEqual(reviewers["team"]["model"], "route/team/flash")
         self.assertEqual(reviewers["team"]["model_source"], "opencode.small_model")
+        self.assertEqual(reviewers["team"]["recommended_timeout_sec"], 1500)
+        self.assertEqual(reviewers["kimi"]["recommended_timeout_sec"], 1800)
+        self.assertEqual(reviewers["minimax"]["recommended_timeout_sec"], 900)
         self.assertEqual(reviewers["vendor"]["model"], "route/vendor-cn/main")
         self.assertEqual(reviewers["opencode"]["model"], "")
         self.assertEqual(reviewers["route/team/deep-model"]["model"], "route/team/deep-model")
@@ -256,3 +306,65 @@ print(json.dumps({"text":"### Lens: security\\nInspected scope: file:1\\nNo find
             self.assertEqual(self.probe("team")["reviewers"]["team"]["model"], "route/team/main")
         with patch("process_exec.run_bounded_probe", return_value=(0, "route/team/alpha\nroute/team/beta", "", False)):
             self.assertEqual(self.probe("team")["reviewers"]["team"]["status"], "ambiguous")
+
+    def test_status_distinguishes_preflight_failure_from_started_cli(self):
+        with patch("registry.resolve_binary", return_value=None), patch("registry.probe_local_cli", return_value={}):
+            self.call(0, *self.run_args)
+        snapshot = self.call(0, "status", "--work-dir", str(self.work))
+        self.assertEqual(snapshot["state"], "finished")
+        self.assertTrue(all(not r["started"] and r["status"] == "failed" for r in snapshot["batches"]))
+        self.assertNotIn(str(self.work), json.dumps(snapshot))
+
+    def test_background_quota_failure_surfaces_while_peer_is_running(self):
+        (self.root / "block").touch()
+        self.entries = self.entries[:2]
+        self.entries[0]["effort"] = "medium"
+        self.entries[1].update(cli="mcode", model="provider/model")
+        self.jobs.write_text(json.dumps(self.entries))
+        mcode = self.root / "mcode"
+        mcode.write_text("""#!/usr/bin/env python3
+import json, sys
+if "--version" in sys.argv:
+    print("fake")
+    sys.exit(0)
+print(json.dumps({"error":{"message":"Token Plan quota exhausted (2056)"}, "output":"private review"}))
+sys.exit(1)
+""")
+        mcode.chmod(0o700)
+        env = dict(os.environ, HOME=str(self.root), PATH=str(self.root) + os.pathsep + os.environ["PATH"])
+        cmd = [sys.executable, "-B", str(SCRIPTS / "audit_runner.py"), *self.run_args]
+        args = ["status", "--work-dir", str(self.work)]
+        with subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as proc:
+            try:
+                status = self.call(0, *args, "--wait", "5")
+                for _ in range(3):
+                    slow, fast = status["batches"]
+                    if fast["status"] == "failed" and slow["started"]:
+                        break
+                    status = self.call(0, *args, "--wait", "2", "--since", status["revision"])
+                self.assertIsNone(proc.poll())
+                self.assertEqual((slow["model"], slow["effort"], slow["lenses"]), ("beta", "medium", ["security"]))
+                self.assertEqual(slow["status"], "running")
+                self.assertTrue(fast["started"])
+                self.assertIn("2056", fast["error"])
+                self.assertNotIn("private review", json.dumps(status))
+                self.call(0, "cancel", "--work-dir", str(self.work), "--only", "slow")
+                proc.communicate(timeout=5)
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.communicate()
+
+    def test_status_never_treats_abandoned_snapshot_as_live(self):
+        import progress
+
+        progress.Progress(self.work, audit_runner._load_jobs(self.jobs, self.repo, self.work), lambda line: None)
+        args = ["status", "--work-dir", str(self.work)]
+        self.assertEqual(self.call(0, *args)["state"], "interrupted")
+        self.call(1, *args, "--wait", "61")
+        snapshot = self.work / progress.FILENAME
+        snapshot.write_text('{"batches": [{}]}')
+        self.call(1, *args)
+        snapshot.unlink()
+        snapshot.symlink_to(self.jobs)
+        self.call(1, *args)

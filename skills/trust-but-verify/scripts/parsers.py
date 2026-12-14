@@ -36,6 +36,8 @@ FINDING_FIELDS = ("Location", "Problem", "Evidence", "Target state", "Verificati
 
 
 def _complete_section(body: str) -> bool:
+    # A Markdown separator before the next Lens is outside the clean verdict.
+    body = re.sub(r"(?m)^-{3,}\s*\Z", "", body)
     if re.search(r"(?m)^\[P[0-3]?$", body):
         return False
     parts = FINDING_START.split(body)
@@ -383,6 +385,7 @@ def parse_mcode_output(
 
 def parse_opencode_stream(exit_code: int, timed_out: bool, stream_path: Path) -> dict[str, Any]:
     session_id = ""
+    stream_error = False
     steps = 0
     tool_calls = 0
     text_parts: list[str] = []
@@ -425,6 +428,7 @@ def parse_opencode_stream(exit_code: int, timed_out: bool, stream_path: Path) ->
                 if err:
                     errors.append(f"tool {ev.get('tool')}: {str(err)[:160]}")
             elif ev_type == "error":
+                stream_error = True
                 errors.append(str(ev.get("error") or ev)[:200])
 
     report = "\n\n".join(text_parts).strip()
@@ -447,6 +451,7 @@ def parse_opencode_stream(exit_code: int, timed_out: bool, stream_path: Path) ->
         "status": status,
         "session_id": session_id,
         "steps": steps,
+        "stream_error": stream_error,
         "tool_calls": tool_calls,
         "usage": {
             "input_tokens": tokens_in,

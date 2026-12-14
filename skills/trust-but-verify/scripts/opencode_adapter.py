@@ -11,13 +11,14 @@ from typing import Any
 import models
 import parsers
 import process_exec as pexec
+import progress
 import registry
 import session_store
 import stream_filters
 
-OPENCODE_SALVAGE_TIMEOUT_SEC = 180
+OPENCODE_SALVAGE_TIMEOUT_SEC = 420
 OPENCODE_BASE_CFG: dict[str, Any] = {
-    "agent": {"plan": {"steps": 15}},
+    "agent": {"plan": {"steps": 24}},
     "permission": {
         "edit": "deny",
         "write": "deny",
@@ -129,7 +130,8 @@ def _review_command(
             (
                 "Follow the attached read-only review Brief. Read any attached patch first. "
                 "Read only the attached files and repository source, make zero modifications, "
-                "and follow the Output language specified in the Brief."
+                "and follow the Output language specified in the Brief. Prioritize the requested checks. "
+                "Stop exploring in time to write every Lens section. Mark unresolved gaps Uncovered."
             ),
         ]
 
@@ -175,6 +177,8 @@ def run_opencode(
         effort, clamp_note = resolved_effort, ""
         if effort and variants:
             effort, clamp_note = registry.clamp_effort(effort, variants)
+        if clamp_note:
+            progress.notify("settings", effort=effort or "CLI default")
         notes = [clamp_note] if clamp_note else []
         oc_cfg = build_opencode_config_json(
             provider_patch=provider_patch, allow_external_dirs=allow_dirs, local_cfg=oc_local_cfg
@@ -184,6 +188,7 @@ def run_opencode(
             _review_command(req, binary, title, resolved_model, effort, attached),
             cwd=req.repo_root,
             env=pexec.build_child_env({"OPENCODE_CONFIG_CONTENT": oc_cfg}, target_cli="opencode"),
+            phase="retrying" if retry else "running",
             out_jsonl=stream_path,
             timeout_sec=remaining,
             transform=stream_filters.strip_opencode_line,
@@ -244,17 +249,18 @@ def _unfinished(report: str, lenses: list[str]) -> list[str]:
 def _recovery_reason(req: Any, parsed: dict[str, Any], rc: int) -> str:
     if not parsed.get("session_id"):
         return ""
-    if parsed["status"] == "timeout" and not parsed["report"]:
+    status = parsed["status"]
+    if status == "timeout":
         return "timeout"
-    if rc != 0 or not parsed["steps"]:
+    if status != "timeout_partial" and (rc or not parsed["steps"] or parsed.get("stream_error")):
         return ""
     if not parsed["report"]:
         return "empty_exit"
-    if req.resume_session or req.previous_digest or parsed["status"] != "success":
+    if req.resume_session or req.previous_digest or not _unfinished(parsed["report"], req.lenses):
         return ""
-    if parsed["steps"] >= OPENCODE_BASE_CFG["agent"]["plan"]["steps"] and _unfinished(parsed["report"], req.lenses):
-        return "step_limit"
-    return ""
+    if status == "timeout_partial":
+        return "timeout_partial"
+    return "step_limit" if parsed["steps"] >= OPENCODE_BASE_CFG["agent"]["plan"]["steps"] else "incomplete"
 
 
 def _salvage_opencode(
@@ -298,7 +304,8 @@ def _salvage_opencode(
     else:
         prompt += (
             "Write only the following Lens sections using the Brief's required format. "
-            "Mark evidence gaps Uncovered. Lens IDs: " + ", ".join(requested)
+            "Mark evidence gaps Uncovered. For clean checks, end with a line containing only No findings. "
+            "Lens IDs: " + ", ".join(requested)
         )
     cmd += ["--", prompt]
     started = time.monotonic()
@@ -307,6 +314,7 @@ def _salvage_opencode(
         cmd,
         cwd=req.repo_root,
         env=salvage_env,
+        phase="salvaging",
         out_jsonl=salvage_path,
         timeout_sec=OPENCODE_SALVAGE_TIMEOUT_SEC,
         transform=stream_filters.strip_opencode_line,
@@ -323,6 +331,7 @@ def _salvage_opencode(
         "trigger": trigger,
         "status": salvaged["status"],
         "duration_sec": dur,
+        "timeout_sec": OPENCODE_SALVAGE_TIMEOUT_SEC,
         "steps": salvaged.get("steps"),
         "usage": salvaged.get("usage", {}),
         "exit_code": s_rc,
@@ -334,9 +343,23 @@ def _salvage_opencode(
         "scope": "round1+salvage",
         **{key: round(value + salvaged["usage"][key], 6) for key, value in parsed["usage"].items()},
     }
+    _merge_salvage(req, parsed, salvaged, requested)
+
+
+def _merge_salvage(req: Any, parsed: dict[str, Any], salvaged: dict[str, Any], requested: list[str]) -> None:
+    outcome = parsed["salvage"]
+    trigger = outcome["trigger"]
+    dur = outcome["duration_sec"]
     text = salvaged["report"]
     if not text or salvaged["status"] not in ("success", "timeout_partial"):
-        parsed["anomalies"].append(f"opencode tool-free salvage ({dur}s) produced no usable report")
+        if salvaged["status"] == "timeout":
+            failure = "timeout"
+        elif outcome["exit_code"] or salvaged["stream_error"]:
+            failure = "cli_error"
+        else:
+            failure = "empty_output" if not text else "incomplete_stream"
+        outcome["failure_reason"] = failure
+        parsed["anomalies"].append(f"opencode tool-free salvage ({trigger}, {dur}s): {failure}")
         return
     states = parsers.lens_coverage(text, requested)
     if (
@@ -344,10 +367,10 @@ def _salvage_opencode(
         and salvaged["status"] == "success"
         and any(state != "complete" for state in states.values())
     ):
-        parsed["salvage"]["status"] = "incomplete"
-    if trigger == "step_limit":
+        outcome["status"] = "incomplete"
+    if parsed["report"]:
         if all(state == "missing" for state in states.values()):
-            parsed["salvage"]["status"] = "incomplete"
+            outcome["failure_reason"] = "timeout" if salvaged["status"] == "timeout_partial" else "missing_sections"
             parsed["anomalies"].append("opencode salvage still lacks the requested sections")
             return
         # A salvage preamble must not invalidate a preceding clean "No findings" section.
@@ -357,5 +380,5 @@ def _salvage_opencode(
         parsed["report"] += "\n\n" + text
     else:
         parsed["report"] = text
-    parsed["status"] = "timeout_partial" if trigger == "timeout" else salvaged["status"]
+    parsed["status"] = "timeout_partial" if trigger in ("timeout", "timeout_partial") else salvaged["status"]
     parsed["anomalies"].append(f"opencode tool-free salvage ({trigger}, {dur}s) returned text")

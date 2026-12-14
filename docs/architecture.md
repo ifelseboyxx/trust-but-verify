@@ -68,7 +68,11 @@ Every report opens with `Execution mode` (`cross-agent`, `local-subagent`, or `l
 
 For Cold reviews, a Batch in `results` earns `success` when every assigned section passes structural checks. A normal exit with incomplete delivery yields `incomplete`. Per-Lens `lens_coverage` distinguishes `complete`, `partial` (explicit evidence gaps), `missing` and `malformed`. Only absent sections appear in `missing_lenses`. Top-level `coverage` lists completed Batches, distinct known models and single-model coverage per Lens. The Host verifies evidence and independence. Follow-ups use direct verdicts.
 
-Use `cancel --work-dir <dir> --only <id>` to stop one Batch. Append `--only <id>` to the original `run` command with the retained workspace, job list and output path to rerun it. The runner rechecks the baseline, preserves the other Batches and records earlier attempts. With `--out`, each completion atomically updates the file. Wait for `baseline.clean` to be true before using it.
+OpenCode allows 24 steps. For a Cold review ending with missing or malformed sections, the runner can resume the session once without tools for up to 420 additional seconds, preserving previous findings. A timeout with usable text retains `timeout_partial`. Grok reports empty or truncated timeout output separately from invalid JSON.
+
+For background reviews, the Host checks CLI launches with `status --work-dir <dir> --wait 10` and reports each model, effort and Lens assignment. It waits for changes with `status --work-dir <dir> --since <revision> --wait 60`. Actionable failures such as quota exhaustion take priority while other Batches continue. Progress snapshots omit report bodies. Use final results after baseline verification.
+
+Use `cancel --work-dir <dir> --only <id>` to stop one Batch. Append `--only <id>` or `--only <id1>,<id2>` to the original `run` command to rerun selected Batches in parallel. Keep the retained workspace, full job list and output path. Only `timeout_sec` may change. The runner rechecks the baseline, preserves the other Batches and records earlier attempts. With `--out`, each completion atomically updates the file. Wait for `baseline.clean` to be true before using it.
 
 ## Repository Layout & Progressive Disclosure
 
@@ -100,12 +104,13 @@ trust-but-verify/
 │       ├── stream_filters.py     # Per-CLI JSONL stream line strippers for bounded log capture
 │       ├── parsers.py            # Per-CLI stdout/stderr/JSONL stream & Provenance parsers
 │       ├── adapters.py           # Job parser, unified DISPATCH + claude adapters
+│       ├── progress.py           # Background startup confirmation and progress snapshots
 │       ├── dispatch.py           # Parallel dispatch, cancellation, reruns and coverage
 │       ├── evidence.py           # Bounded numbered source excerpts
 │       ├── codex_adapter.py      # Codex sandbox and evidence delivery
 │       ├── grok_adapter.py       # Grok read-only tools and stop reasons
 │       ├── models.py             # OpenCode discovery and candidate matching
-│       ├── opencode_adapter.py   # opencode --pure + models --verbose passthrough + 180s salvage
+│       ├── opencode_adapter.py   # opencode --pure + models --verbose passthrough + 420s salvage
 │       └── cli_adapters_extra.py # agy / kimi / mcode adapters
 ├── scripts/release_tool.py       # Tag/version check and CHANGELOG release-note extractor
 └── tests/                        # Repo-root unittest suite (excluded from installed skill dir)
@@ -142,7 +147,7 @@ trust-but-verify/
 
 A named `probe` reports each Reviewer as `resolved`, `ambiguous` or `not_found` in JSON. Exit 0 means discovery completed. Inspect the per-name status and `model_source` before dispatch. Configured aliases take precedence. For an OpenCode model family, the runner prefers matching Reviewer settings, then `model` and finally `small_model`. A request for OpenCode itself keeps its usual default.
 
-`lens_budget` sets a ceiling per Batch (1–8). The effective budget is the lower of this value and the model cap (four normally, two for slow models). `probe` reports the effective budget for the default model. The default is 600 seconds, or 900 for `xhigh` or Codex Batches with at least three Lenses. Slow reviewers default to 1800 seconds. Set `timeout_sec` per Batch or Reviewer to override this (1–7200 seconds).
+`lens_budget` sets a ceiling per Batch (1–8). The effective budget is the lower of this value and the model cap (four normally, two for slow models). `probe` reports the effective budget for the default model. It also gives the single-Lens `recommended_timeout_sec`. The runner defaults to 900 seconds, 1500 for Grok, OpenCode or at least three Lenses, and 1800 for slow reviewers. Each executed Batch reports `timeout_sec` and `timeout_source`. Set `timeout_sec` per Batch or Reviewer to override this (1–7200 seconds).
 
 If a nested sandbox blocks shell commands, you can explicitly allow Codex to run shell commands without its own write protection. Set `reviewers.codex.allow_nested_sandbox_fallback` to `true` in your config or `allow_nested_sandbox_fallback` to `true` for one job. If the outer sandbox permits writes, the SHA-256 check can detect changes only after the run.
 

@@ -81,7 +81,7 @@ For a candidate Follow-up, compare `prepare.digest` to the previous clean `run` 
 
 Only after `prepare` succeeds, collect [history and PR evidence](references/lenses-audit.md) for the relevant Lenses. Record coverage gaps and omit Lenses without the required evidence. If no Batch remains, run the `verify` command in Step 4, Branch B for baseline verification and cleanup. Report any baseline failure and all gaps, state that no review ran, and stop.
 
-Use [report-format.md](references/report-format.md) for the appropriate Brief. Include only assigned criteria and supporting facts. Use `diff.path` only if present. Write `brief-<batch-id>.md` inside `work_dir` for each new session. For `local-inline`, use the checklist directly. Include only external Batches in [jobs.json](references/cli-adapters.md). Skip Branch A if none remain.
+Use [report-format.md](references/report-format.md) for the appropriate Brief. Include only assigned criteria and supporting facts. Use `diff.path` only if present. Write `brief-<batch-id>.md` inside `work_dir` for each new session. For `local-inline`, use the checklist directly. Include only external Batches in [jobs.json](references/cli-adapters.md). Skip Branch A if none remain. Omit `timeout_sec` to let the runner size each Batch unless the user sets a limit or observed runtime requires a longer budget.
 
 For Codex without shell access, set `diff_path` when available and list additional source files in `targets`. Follow the [nested sandbox procedure](references/cli-adapters.md#nested-sandbox-procedure) for file reviews, Follow-ups and evidence gaps.
 
@@ -89,27 +89,31 @@ Done when: `prepare` succeeded, every Batch has its inputs, and every Follow-up 
 
 ## 4. Announce Dispatch and Execute
 
-Emit one plain-text dispatch notice in **Output language** (unwrapped text, outside fenced blocks), then execute by branch:
-- Single Batch (`cross-agent` or `local`): `<Dispatching review|Dispatching follow-up>: <cli|local-subagent|local-inline> (<model · effort|single-agent>) — <focus> (<lens ids>)` with one `Scope: <exact scope>` line.
-- Multiple Reviewers or Batches: one header line with scope, followed by one bullet per Batch.
+Announce the scope and planned Reviewers once in Output language. Treat the plan as pending until startup is confirmed. For Local mode, name the mode and assigned Lenses, then use Branch B.
 
 ### Branch A: Multi-agent mode (`cross-agent`)
 
-When local Batches are pending, add `--keep-workdir` to every external run so Branch B can use the same baseline and Briefs.
+When the Host can run a background command, launch `run` once in the background and keep its task handle. Run `status` in the foreground immediately. Keep the workspace until recovery and any local Batches finish.
 
 ```bash
-python3 <skill_dir>/scripts/audit_runner.py run \
-  --repo "<repo_root>" \
-  --work-dir "<work_dir>" \
-  --jobs "<work_dir>/jobs.json"
+python3 <skill_dir>/scripts/audit_runner.py run --repo "<repo_root>" --work-dir "<work_dir>" --jobs "<work_dir>/jobs.json" --keep-workdir --out "<work_dir>/results.json"
 ```
 
-Read the final [runner results](references/cli-adapters.md#results) before grounding. For cancellation or selective reruns, follow [recovery](references/cli-adapters.md#recovery).
+```bash
+python3 <skill_dir>/scripts/audit_runner.py status --work-dir "<work_dir>" --wait 10
+```
+
+- **Confirm startup in chat.** Give started/total and name any queued or failed Batches. For each Reviewer show the configured model, effort and Lens IDs. Group shared Lenses once. Keep unknowns as `CLI default`. Only `started: true` confirms a CLI launch. A background task ID confirms only submission.
+- **Stay in this turn until the command exits.** Follow [live updates](references/cli-adapters.md#live-updates) using the latest revision. Send a short chat update on meaningful changes and about every two minutes during silence. Never finish the turn with a promise to wait for a notification.
+- **Interrupt the wait for actionable failures.** Tell the user immediately which Reviewer failed, the confirmed cause and code, what they can do now, and which other Batches continue. For an exhausted quota, let the user restore it while the others run. Retry only the affected IDs after the user confirms recovery and the current run exits cleanly. Never spend a retry on an unchanged quota error.
+- If the Host only supports blocking commands, keep stderr visible and report observed outcomes as soon as control returns. If startup is unconfirmed, check the task handle and diagnostics before reporting or relaunching.
+
+Read the final [runner results](references/cli-adapters.md#results) before grounding. For cancellation or selective reruns, follow [recovery](references/cli-adapters.md#recovery). Group eligible retries in one `run --only id1,id2` with the original job list. Only `timeout_sec` may change.
 - `baseline.clean == false` (exit code `3`): halt immediately, report the dirty baseline diff to the user, and stop before Host-grounding.
 - Exit `1`: correct invalid inputs before dispatch. On a missing or mismatched `previous_digest`, use a fresh Cold review. Clean up any abandoned work directory.
 - A `failed` Codex Batch: report the failure and uncovered Lenses. Keep other Reviewers' results. Only use Branch B for the affected scope if the user explicitly allowed local substitution. If no review ran, clean up the retained clean workspace, report failure and stop before fixes.
-- Other `failed` Batches: retry a correctable failure in place at most once, counting any runner retry. Keep completed results.
-- `incomplete`, `timeout_partial` or `timeout`: ground usable text, identify each gap from `lens_coverage` and preserve the outcome of any salvage round.
+- Other `failed` Batches: once its cause is resolved, retry a correctable failure in place at most once, counting any runner retry. Keep completed results.
+- `incomplete`, `timeout_partial` or `timeout`: ground usable text, show the affected Lens IDs grouped by `lens_coverage` state and report any salvage outcome. Count only completed sections.
 - `cancelled`: respect the cancellation. Report it without crediting coverage or restarting the Batch.
 
 Preserve the clean `baseline.digest` with the Reviewer settings and session ID. If local work remains, continue to Branch B before cleanup. Otherwise remove any retained clean work directory:
@@ -130,7 +134,7 @@ python3 <skill_dir>/scripts/audit_runner.py verify \
 
 If `baseline.clean == false` (exit code `3`), halt immediately and report the dirty baseline diff to the user before reporting.
 
-Done when: dispatch notice emitted, every Batch has a terminal status, recovery is settled, every assigned Lens has a coverage result, `baseline.clean == true` verified (otherwise halted), and `work_dir` removed.
+Done when: startup and actionable failures reported, every Batch has a terminal status, recovery is settled, every assigned Lens has a coverage result, `baseline.clean == true` verified (otherwise halted), and `work_dir` removed.
 
 ## 5. Grounding and Convergence
 

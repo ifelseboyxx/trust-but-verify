@@ -70,6 +70,12 @@ def parse_grok_output(exit_code: int, timed_out: bool, raw_stdout: str) -> dict[
         raw = json.loads(raw_stdout)
     except ValueError:
         raw = None
+    issue = None
+    if not isinstance(raw, dict):
+        if timed_out:
+            issue = "timeout_truncated_output" if raw_stdout.strip() else "timeout_no_output"
+        else:
+            issue = "invalid_json"
     data = raw if isinstance(raw, dict) else {}
     report = next((s.strip() for s in (data.get("result"), data.get("text")) if isinstance(s, str) and s.strip()), "")
     reason = data.get("stopReason", "")
@@ -95,13 +101,14 @@ def parse_grok_output(exit_code: int, timed_out: bool, raw_stdout: str) -> dict[
     else:
         status = "success"
     if status != "success":
-        detail = error or reason or ("invalid JSON" if not data else f"subtype={subtype}, exit={exit_code}")
+        detail = issue or error or reason or f"subtype={subtype}, exit={exit_code}"
         anomalies.append(f"grok {status}: {str(detail)[:200]}")
     usage = dict(data["usage"]) if isinstance(data.get("usage"), dict) else {}
     if isinstance(data.get("total_cost_usd"), (int, float)):
         usage["cost_usd"] = data["total_cost_usd"]
     return {
         "status": status,
+        "output_issue": issue,
         "stop_reason": reason if isinstance(reason, str) else "",
         "session_id": parsers.sanitize_session_id(data.get("session_id") or data.get("sessionId")),
         "model": _reported_model(data),
@@ -154,6 +161,7 @@ def run_grok(
     try:
         rc, stdout, stderr, timed_out = pexec.run_capture(
             cmd,
+            phase="running",
             cwd=req.repo_root,
             env=pexec.build_child_env(target_cli="grok"),
             stdin_text=None,

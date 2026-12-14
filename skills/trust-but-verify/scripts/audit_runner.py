@@ -4,7 +4,8 @@
 Subcommands:
   probe   --cli codex,claude,opencode,agy,grok,kimi,mcode [--offline]
   prepare --repo <path> [--diff HEAD|BRANCH|<range>] [--paths p1,p2] [--keep-build] [--work-dir <dir>]
-  run     --repo <path> --jobs <jobs.json> --work-dir <dir> [--keep-workdir] [--out <json>] [--only <id>]
+  run     --repo <path> --jobs <jobs.json> --work-dir <dir> [--keep-workdir] [--out <json>] [--only <id>[,<id>...]]
+  status  --work-dir <dir> [--wait <seconds>] [--since <revision>]
   cancel  --work-dir <dir> --only <id>
   verify  --repo <path> --work-dir <dir> [--keep-workdir]
   cleanup --work-dir <dir>
@@ -32,6 +33,7 @@ import dispatch
 import grok_adapter
 import models
 import process_exec as pexec
+import progress
 import registry
 import session_store
 import user_config
@@ -87,7 +89,10 @@ def cmd_probe(args: argparse.Namespace) -> int:
                 continue
             model, source = selection["model"], selection["model_source"]
         effective = model or info.get("local_config_model", "")
+        timeout, timeout_source = registry.resolve_timeout(cli, effective, 1, cfg, None)
         reviewers[item] = {
+            "recommended_timeout_sec": timeout,
+            "timeout_source": timeout_source,
             "status": "resolved",
             "cli": cli,
             "model": model,
@@ -265,6 +270,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     if out_path in (
         work_dir / session_store.BASELINE_FILENAME,
         work_dir / dispatch.CHECKPOINT,
+        work_dir / progress.FILENAME,
         work_dir / OWNER_MARKER,
         jobs_path.resolve(),
     ):
@@ -277,6 +283,11 @@ def cmd_run(args: argparse.Namespace) -> int:
 
     try:
         requests = _load_jobs(jobs_path, repo_root, work_dir, config_path=cfg_path)
+        snapshot = work_dir / progress.FILENAME
+        if snapshot in (jobs_path.resolve(), Path(cfg["path"]).resolve()) or any(
+            snapshot in (req.brief_path, req.diff_path) for req in requests
+        ):
+            raise ValueError("progress file conflicts with review inputs")
         previous = {req.previous_digest for req in requests if req.previous_digest}
         if previous and previous != {baseline_before["digest"]}:
             raise ValueError("previous_digest differs from prepare. Start a fresh Cold review.")
@@ -378,6 +389,11 @@ def cmd_cleanup(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_status(args: argparse.Namespace) -> int:
+    _emit_json(progress.status(Path(args.work_dir).expanduser(), args.wait, args.since))
+    return 0
+
+
 def cmd_cancel(args: argparse.Namespace) -> int:
     if not JOB_ID_RE.fullmatch(args.only):
         raise ValueError("invalid Batch ID")
@@ -413,7 +429,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--out", default="", help="Optional path outside repo to save JSON summary")
     p_run.add_argument("--config", default="", help="Optional path to user config JSON")
 
-    p_run.add_argument("--only", default="", help="Rerun one Batch from a retained review and merge results")
+    p_run.add_argument("--only", help="Rerun comma-separated Batch IDs from a retained review and merge results")
+    p_status = sub.add_parser("status", help="Check Reviewer startup and progress without reading reports")
+    p_status.add_argument("--work-dir", required=True)
+    p_status.add_argument("--wait", type=int, default=0, help="Wait up to 60 seconds for startup or a change")
+    p_status.add_argument("--since", default="", help="Revision from the previous status response")
     p_cancel = sub.add_parser("cancel", help="Request cancellation of one active Batch")
     p_cancel.add_argument("--work-dir", required=True)
     p_cancel.add_argument("--only", required=True, help="Batch ID")
@@ -435,6 +455,7 @@ def main(argv: list[str] | None = None) -> int:
         "probe": cmd_probe,
         "prepare": cmd_prepare,
         "run": cmd_run,
+        "status": cmd_status,
         "cancel": cmd_cancel,
         "verify": cmd_verify,
         "cleanup": cmd_cleanup,

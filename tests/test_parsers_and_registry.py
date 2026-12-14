@@ -39,14 +39,11 @@ class RegistryAndConfigTests(unittest.TestCase):
         self.assertEqual(registry.resolve_effort("codex", "", "standard"), ("", ""))
         self.assertEqual(registry.resolve_effort("codex", "", "deep"), ("xhigh", "explicit"))
 
-        self.assertEqual(registry.recommended_timeout_sec("codex", "high", ["code-review"]), 600)
-        self.assertEqual(registry.recommended_timeout_sec("codex", "xhigh", ["code-review"]), 900)
-        self.assertEqual(registry.recommended_timeout_sec("codex", "", ["code-review"], local_effort="xhigh"), 900)
-        self.assertEqual(
-            registry.recommended_timeout_sec("codex", "", ["code-review", "ripple", "security"]),
-            900,
-        )
-        self.assertEqual(registry.recommended_timeout_sec("grok", "xhigh", ["code-review"]), 900)
+        for cli in ("codex", "claude", "agy", "mcode"):
+            self.assertEqual(registry.resolve_timeout(cli, "", 2, {}, None), (900, "default"))
+            self.assertEqual(registry.resolve_timeout(cli, "", 3, {}, None), (1500, "lens_count"))
+        for cli in ("grok", "opencode"):
+            self.assertEqual(registry.resolve_timeout(cli, "", 1, {}, None), (1500, "cli_default"))
 
         self.assertEqual(registry.extract_agy_effort_suffix("model-a-medium"), "medium")
         self.assertEqual(registry.extract_agy_effort_suffix("Model A (XHigh)"), "xhigh")
@@ -86,7 +83,8 @@ class RegistryAndConfigTests(unittest.TestCase):
             self.assertTrue(registry.is_slow_reviewer("opencode", "vendor/slow-tier/model-x", loaded))
             self.assertEqual(registry.lens_budget_for("opencode", "vendor/slow-tier/model-x", loaded), 2)
             self.assertEqual(registry.resolve_effort("codex", "", "", loaded), ("high", "user config"))
-            self.assertEqual(registry.recommended_timeout_sec("codex", "", [], cfg=loaded), 750)
+            self.assertEqual(registry.resolve_timeout("codex", "", 3, loaded, None), (750, "user config"))
+            self.assertEqual(registry.resolve_timeout("codex", "", 3, loaded, 60), (60, "explicit"))
 
             bad_file = Path(tmp) / "bad.json"
             bad_file.write_text(json.dumps({"unknown_key": 1}), encoding="utf-8")

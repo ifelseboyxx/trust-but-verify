@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
+import progress
+
 
 def _parse_json_line(raw_line: str) -> Any:
     line = raw_line.strip()
@@ -60,6 +62,8 @@ def strip_opencode_line(raw_line: str) -> str | None:
     obj = _parse_json_line(raw_line)
     if not isinstance(obj, dict) or obj.get("type") not in ("text", "step_finish", "error", "tool_use"):
         return None
+    if obj["type"] == "step_finish":
+        progress.notify("step")
     if obj["type"] == "tool_use":
         part = obj.get("part") if isinstance(obj.get("part"), dict) else {}
         state = part.get("state") if isinstance(part.get("state"), dict) else {}

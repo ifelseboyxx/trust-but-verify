@@ -10,12 +10,14 @@ import json
 import os
 import stat
 import time
+from functools import partial
 from pathlib import Path
 from typing import Any, Callable
 
 import adapters
 import models
 import process_exec as pexec
+import progress
 import registry
 import safe_io
 
@@ -73,10 +75,11 @@ def _listening(req: adapters.AdapterRequest):
         path.unlink(missing_ok=True)
 
 
-def _worker(req, cfg, defaults, catalog, fd):
+def _worker(req, cfg, defaults, catalog, fd, tracker):
     cli = registry.canonical_cli(req.cli, cfg)
     started = time.monotonic()
     token = pexec.cancel_fd.set(fd)
+    observer = progress.observer.set(partial(tracker.update, req.job_id))
     try:
         pexec.check_cancelled()
         return adapters.run_adapter(req, cfg, local_defaults=defaults.get(cli), catalog=catalog)
@@ -95,6 +98,7 @@ def _worker(req, cfg, defaults, catalog, fd):
             req, cli=cli, duration_sec=round(time.monotonic() - started, 1), anomalies=[f"execution error: {exc}"]
         )
     finally:
+        progress.observer.reset(observer)
         pexec.cancel_fd.reset(token)
 
 
@@ -134,7 +138,9 @@ def coverage(results: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
 
 
 def _fingerprint(req: adapters.AdapterRequest) -> str:
-    digest = hashlib.sha256(json.dumps(vars(req), default=str, sort_keys=True).encode())
+    # A timeout changes how long we wait, not which review the evidence belongs to.
+    inputs = {**vars(req), "timeout_sec": None}
+    digest = hashlib.sha256(json.dumps(inputs, default=str, sort_keys=True).encode())
     for path in (req.brief_path, req.diff_path):
         if path:
             with path.open("rb") as fh:
@@ -147,8 +153,9 @@ def _load(work, digest, requests, only):
     if not only:
         return {}
     jobs = {r.job_id: r for r in requests}
-    if only not in jobs:
-        raise ValueError(f"unknown Batch ID: {only}")
+    unknown = only.difference(jobs)
+    if unknown:
+        raise ValueError(f"unknown Batch ID: {', '.join(sorted(unknown))}")
     path = work / CHECKPOINT
     if path.is_symlink() or not path.is_file():
         raise ValueError("--only requires a retained run in this work directory")
@@ -167,8 +174,8 @@ def _load(work, digest, requests, only):
             raise ValueError("checkpoint does not match jobs")
         job = row["id"]
         req = jobs[job]
-        if job != only and row.get("input_digest") != _fingerprint(req):
-            raise ValueError(f"Batch {job} changed since previous run")
+        if row.get("input_digest") != _fingerprint(req):
+            raise ValueError(f"Batch {job} changed since previous run. Only timeout_sec may change on a retry")
         if (
             job in ordered
             or row.get("lenses") != req.lenses
@@ -204,16 +211,21 @@ def _progress(req, results, out_path):
 
 def execute(requests, cfg, defaults, only, digest, out_path: Path | None, log: Callable[[str], None]):
     work = requests[0].work_dir
-    ordered = _load(work, digest, requests, only)
-    selected = [r for r in requests if not only or r.job_id == only]
+    ids = [name.strip() for name in only.split(",")] if only is not None else []
+    targets = set(ids)
+    if "" in targets or len(ids) != len(targets):
+        raise ValueError("--only requires distinct, non-empty Batch IDs")
+    ordered = _load(work, digest, requests, targets)
+    selected = [r for r in requests if not targets or r.job_id in targets]
     fingerprints = {r.job_id: _fingerprint(r) for r in selected}
-    previous = ordered.pop(only, None)
+    tracker = progress.Progress(work, selected, log)
+    prior = {name: ordered.pop(name) for name in targets}
     started = time.monotonic()
     with contextlib.ExitStack() as stack:
         channels = {r.job_id: stack.enter_context(_listening(r)) for r in selected}
         catalog = _catalog(selected, cfg, defaults)
         pool = stack.enter_context(concurrent.futures.ThreadPoolExecutor(max_workers=min(len(selected), MAX_WORKERS)))
-        pending = {pool.submit(_worker, r, cfg, defaults, catalog, channels[r.job_id]): r for r in selected}
+        pending = {pool.submit(_worker, r, cfg, defaults, catalog, channels[r.job_id], tracker): r for r in selected}
         while pending:
             done, _ = concurrent.futures.wait(
                 pending, timeout=HEARTBEAT_SEC, return_when=concurrent.futures.FIRST_COMPLETED
@@ -227,6 +239,7 @@ def execute(requests, cfg, defaults, only, digest, out_path: Path | None, log: C
                 result = future.result()
                 _channel(work, req.job_id).unlink(missing_ok=True)
                 result["input_digest"] = fingerprints[req.job_id]
+                previous = prior.get(req.job_id)
                 if previous:
                     attempts = previous.pop("attempts", [])
                     result["attempts"] = (attempts + [previous])[-MAX_HISTORY:]
@@ -236,4 +249,5 @@ def execute(requests, cfg, defaults, only, digest, out_path: Path | None, log: C
                 save_checkpoint(work, digest, requests, results, clean=None)
                 if out_path:
                     _progress(req, results, out_path)
+                tracker.update(req.job_id, result["status"], result)
     return results

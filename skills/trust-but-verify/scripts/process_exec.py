@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 import parsers
+import progress
 import session_store
 
 HOST_SESSION_ENV_VARS: tuple[str, ...] = (
@@ -291,11 +292,13 @@ def _drain_process(
     grace_sec: float,
     on_stdout: Callable[[bytes], None],
     stderr_state: list[Any],
+    phase: str,
     on_eof: Callable[[], None] | None = None,
 ) -> bool:
     """Shared non-blocking selector loop, EOF wait, and process-group cleanup."""
     timed_out = False
     try:
+        progress.notify(phase)
         while sel.get_map():
             check_cancelled()
             remaining = deadline - time.monotonic()
@@ -344,6 +347,7 @@ def run_capture(
     timeout_sec: float,
     timeout_sig: int = signal.SIGTERM,
     grace_sec: float = 5.0,
+    phase: str = "",
     max_stdout_bytes: int = MAX_CAPTURE_BYTES,
     truncated_out: list[bool] | None = None,
 ) -> tuple[int, str, str, bool]:
@@ -366,6 +370,7 @@ def run_capture(
     timed_out = _drain_process(
         proc,
         sel,
+        phase=phase,
         deadline=time.monotonic() + timeout_sec,
         timeout_sig=timeout_sig,
         grace_sec=grace_sec,
@@ -385,6 +390,7 @@ def run_stream_jsonl(
     env: dict[str, str],
     out_jsonl: Path,
     timeout_sec: float,
+    phase: str = "running",
     transform: Callable[[str], str | None],
     truncated_out: list[bool] | None = None,
     root_dir: Path | None = None,
@@ -443,6 +449,7 @@ def run_stream_jsonl(
         timed_out = _drain_process(
             proc,
             sel,
+            phase=phase,
             deadline=time.monotonic() + timeout_sec,
             timeout_sig=signal.SIGTERM,
             grace_sec=5.0,

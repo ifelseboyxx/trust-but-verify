@@ -21,7 +21,7 @@ For Codex without shell access, replace instructions to open files or run comman
 # Read-Only External Review Brief
 
 ## Hard Contract
-- Mode: Strictly read-only; zero writes to the repository. Read the patch first when supplied. Otherwise start with the named targets and supplied evidence. Inspect source for context, definitions and truncated changes.
+- Mode: Strictly read-only; zero writes to the repository. Read the patch first when supplied. Otherwise start with the named targets and supplied evidence. Inspect source for context, definitions and truncated changes. Prioritize evidence for the assigned checks and reserve time to write every section.
 - Output language: <Output language> (reply directly in this language; keep code symbols, file paths, and fixed tokens such as `P0`-`P3`, `### Lens: <id>`, and `No findings` verbatim in English).
 - Evidence anchoring: Every finding must cite exact `path:line` or `commit <sha>` backed by repository code or read-only git facts.
 - Lens completeness: Output an independent `### Lens: <lens_id>` section for every assigned Lens. Use the fixed English field labels below and write their values in Output language. List the exact files or commits checked. When required evidence is unavailable, report the gap as `Uncovered`. Reserve `No findings` for completed checks.
@@ -50,7 +50,7 @@ For Codex without shell access, replace instructions to open files or run comman
 <Paste only the criteria for this Batch's Lenses from references/lenses-*.md, including resolved local upstream skills or offline fallback baselines>
 
 ## Required Output Structure
-Emit one section per Lens outside code fences. Include the Lens-specific exit evidence. On a clean check, put the exit evidence before a final line reading exactly `No findings` in place of the finding blocks. For an incomplete check, retain any supported findings and add a separate line `Uncovered: <missing evidence>` in that section. Repeat the entire finding block for each issue, replacing `[P1]` with its severity:
+Emit one section per Lens outside code fences. Include the Lens-specific exit evidence. On a clean check, put the exit evidence before a final line reading exactly `No findings` in place of the finding blocks. Put any explanation above that line. For an incomplete check, retain any supported findings and add a separate line `Uncovered: <missing evidence>` in that section. Repeat the entire finding block for each issue, replacing `[P1]` with its severity:
 ### Lens: <lens_id>
 - Inspected scope: `<exact files / commits / read-only commands checked>`
 - Findings:
@@ -92,7 +92,7 @@ Use when the previous round returned no usable `session_id` and the user asks a 
 
 ## 3. Final Report Schema (Host-Grounded Output)
 
-**Runtime anomalies** go directly beneath the Provenance summary. In both Standard and Compact modes, write one line for every `incomplete`, `cancelled`, `failed`, `timeout`, `timeout_partial`, retry, or salvage round (including successful recoveries), stating the Reviewer, affected Lenses, phase, log-confirmed cause from runner events/logs, and outcome (including uncovered Lenses). State only causes confirmed by logs or runner output.
+**Runtime anomalies** go directly beneath the Provenance summary. In both Standard and Compact modes, write one line for every `incomplete`, `cancelled`, `failed`, `timeout`, `timeout_partial`, retry, or salvage round (including successful recoveries), stating the Reviewer, affected Lenses, phase, log-confirmed cause from runner events/logs, and outcome (including uncovered Lenses). Group Lens IDs by `complete`, `partial`, `malformed` and `missing` for incomplete Batches. State only confirmed causes. For timeouts, give the applied budget and source. Include any `output_issue` or salvage `failure_reason`.
 
 For `codex_input_mode: supplied`, keep `cross-agent` and identify Codex as reviewing the supplied materials only. Record missing context, omitted files and incomplete checks even if the command succeeded. A failed dispatch gets no review credit. Label any explicitly authorized local replacement separately. Never count a failed Reviewer toward `Consensus`.
 

@@ -16,6 +16,7 @@ import models
 import opencode_adapter
 import parsers
 import process_exec as pexec
+import progress
 import registry
 import stream_filters
 import user_config
@@ -338,8 +339,14 @@ def run_adapter(
         )
 
     resolved_effort, effort_source = registry.resolve_effort(cli, req.effort, req.depth, loaded_cfg)
-    timeout_sec = req.timeout_sec or registry.recommended_timeout_sec(
-        cli, resolved_effort, req.lenses, model=resolved_model or local_model, local_effort=local_effort, cfg=loaded_cfg
+    timeout_sec, timeout_source = registry.resolve_timeout(
+        cli, resolved_model or local_model, len(req.lenses), loaded_cfg, req.timeout_sec
+    )
+    progress.notify(
+        "settings",
+        model=resolved_model or local_model or "CLI default",
+        effort=(resolved_effort if cli != "kimi" else "") or local_effort or "CLI default",
+        timeout_sec=timeout_sec,
     )
     started = time.monotonic()
     dispatch_kwargs: dict[str, Any] = {
@@ -387,6 +394,9 @@ def run_adapter(
         cli=cli,
         status=status,
         duration_sec=duration,
+        timeout_sec=timeout_sec,
+        timeout_source=timeout_source,
+        output_issue=raw.get("output_issue"),
         exit_code=int(raw.get("exit_code", 1)),
         version=raw.get("version", ""),
         session_id=raw.get("session_id", ""),

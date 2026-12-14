@@ -88,6 +88,7 @@ def run_codex(
     cap_trunc: list[bool] = []
     rc, _stdout, stderr, timed_out = pexec.run_capture(
         cmd,
+        phase="running",
         cwd=req.repo_root,
         env=pexec.build_child_env(target_cli="codex"),
         stdin_text=stdin_text,

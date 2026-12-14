@@ -68,7 +68,11 @@
 
 冷审时，`results` 中的批次只有在所有指定章节通过结构检查时才返回 `success`。正常退出但未交付完整报告的批次标为 `incomplete`。每节的 `lens_coverage` 分为完整（`complete`）、有明确证据缺口（`partial`）、缺节（`missing`）和结构不完整（`malformed`）。`missing_lenses` 只列缺节。顶层 `coverage` 按透镜列出完成的批次、已知模型去重数和单模型覆盖。宿主核实证据和独立性，追问单独核验直接答复。
 
-长任务可用 `cancel --work-dir <dir> --only <id>` 中止一个批次。沿用保留的工作目录、任务清单和输出路径，在原 `run` 命令后加 `--only <id>` 即可单独重跑。执行器重新核对基线，在同一份结果中保留其他批次及重跑历史。使用 `--out` 时每完成一个批次就原子更新文件，待 `baseline.clean` 为 true 后再采纳结果。
+OpenCode 首轮最多 24 步。冷审结束时若仍有章节缺失或结构不完整，执行器可在原会话中关闭工具补写一次，最多额外用时 420 秒，保留首轮发现。超时后有可用文本的批次仍标为 `timeout_partial`。Grok 分别报告超时无输出、超时输出截断和 JSON 无效。
+
+后台派发后，宿主通过 `status --work-dir <dir> --wait 10` 核对各审查进程是否已启动，向用户列出模型、推理档位和透镜。随后用 `status --work-dir <dir> --since <revision> --wait 60` 等待变化。额度耗尽等需要用户处理的失败会优先提示，其他批次继续执行。进度快照不含审查正文，最终以基线核验后的结果为准。
+
+长任务可用 `cancel --work-dir <dir> --only <id>` 中止一个批次。沿用保留的工作目录、任务清单和输出路径，在原 `run` 命令后加 `--only <id>` 或 `--only <id1>,<id2>` 即可并行重跑选定的批次。任务清单仅允许调整 `timeout_sec`。执行器重新核对基线，在同一份结果中保留其他批次及重跑历史。使用 `--out` 时每完成一个批次就原子更新文件，待 `baseline.clean` 为 true 后再采纳结果。
 
 ## 目录结构与渐进披露
 
@@ -100,12 +104,13 @@ trust-but-verify/
 │       ├── stream_filters.py     # 各 CLI JSONL 流式行裁剪过滤器
 │       ├── parsers.py            # 各 CLI stdout/stderr/JSONL 流与溯源信息解析器
 │       ├── adapters.py           # 任务解析、统一分派表与 claude 适配器
+│       ├── progress.py           # 后台启动确认与进度快照
 │       ├── dispatch.py           # 并行调度、取消、重跑和覆盖统计
 │       ├── evidence.py           # 有大小限制的带行号源码摘录
 │       ├── codex_adapter.py      # Codex 沙箱与材料传递
 │       ├── grok_adapter.py       # Grok 只读工具白名单与终止原因
 │       ├── models.py             # OpenCode 模型发现与候选匹配
-│       ├── opencode_adapter.py   # opencode --pure + models --verbose 透传与 180s 收尾轮
+│       ├── opencode_adapter.py   # opencode --pure + models --verbose 透传与 420s 收尾轮
 │       └── cli_adapters_extra.py # agy / kimi / mcode 适配器
 ├── scripts/release_tool.py       # 发版 tag 校验与 CHANGELOG 发布说明提取工具
 └── tests/                        # 仓根单测套件（不随 Skill 分发进用户目录）
@@ -142,7 +147,7 @@ trust-but-verify/
 
 点名探测时，`probe` 在 JSON 中按名称返回 `resolved`、`ambiguous` 或 `not_found`。退出码 0 表示探测已完成，派发前还要检查每个名称的状态和 `model_source`。配置的别名优先。按名称匹配 OpenCode 模型时，执行器依次采用匹配的审查端配置、`model`、`small_model`。直接指定 OpenCode 时沿用其默认模型。
 
-`lens_budget` 是每批透镜数的上限（可填 1–8）。执行器取配置值与模型上限中的较小值，普通模型最多 4 个，慢模型最多 2 个。`probe` 返回默认模型的实际预算。普通批次默认 600 秒，`xhigh` 或至少三个透镜的 Codex 批次默认 900 秒，慢模型默认 1800 秒。批次或审查端配置可指定 `timeout_sec`（1–7200 秒）。
+`lens_budget` 是每批透镜数的上限（可填 1–8）。执行器取配置值与模型上限中的较小值，普通模型最多 4 个，慢模型最多 2 个。`probe` 返回默认模型的实际透镜预算和单透镜的建议超时 `recommended_timeout_sec`。普通批次默认 900 秒，Grok、OpenCode 或至少三个透镜的批次默认 1500 秒，慢模型默认 1800 秒。执行结果记录超时预算 `timeout_sec` 及来源 `timeout_source`。批次或审查端配置可指定 `timeout_sec`（1–7200 秒）。
 
 如果嵌套沙箱阻止执行 shell 命令，你可以明确允许 Codex 关闭自身的写入保护来运行 shell 命令。将本机配置中的 `reviewers.codex.allow_nested_sandbox_fallback` 设为 `true`，或仅在单次任务中将 `allow_nested_sandbox_fallback` 设为 `true`。如果外层沙箱允许写入，SHA-256 校验只能在运行结束后检测改动。
 
