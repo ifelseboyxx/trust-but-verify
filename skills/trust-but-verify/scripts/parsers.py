@@ -36,10 +36,12 @@ FINDING_FIELDS = ("Location", "Problem", "Evidence", "Target state", "Verificati
 
 
 def _complete_section(body: str) -> bool:
-    if re.search(r"(?m)^(?:Uncovered\b|\[P[0-3]?$)", body):
+    # A Markdown separator before the next Lens is outside the clean verdict.
+    body = re.sub(r"(?m)^-{3,}\s*\Z", "", body)
+    if re.search(r"(?m)^\[P[0-3]?$", body):
         return False
     parts = FINDING_START.split(body)
-    if not re.search(r"(?m)^Inspected scope:[ \t]*\S", parts[0]):
+    if not re.search(r"(?m)^Inspected scope:[ \t]*(?:\n(?![A-Za-z ]+:|No findings|#)[ \t]*)?\S", parts[0]):
         return False
     if len(parts) == 1:
         return bool(re.search(r"(?m)^(?:Findings:[ \t]*)?No findings[.]?\Z", body.rstrip()))
@@ -51,7 +53,7 @@ def _complete_section(body: str) -> bool:
     )
 
 
-def find_missing_lenses(report: str, expected_lenses: list[str]) -> list[str]:
+def lens_coverage(report: str, expected_lenses: list[str]) -> dict[str, str]:
     # Quoted examples inside fenced blocks cannot establish coverage.
     lines = []
     fence = ""
@@ -67,8 +69,14 @@ def find_missing_lenses(report: str, expected_lenses: list[str]) -> list[str]:
         else:
             lines.append(text.replace("`", "").replace("**", ""))
     sections = LENS_HEADER.split("\n".join(lines))
-    complete = {lens.lower() for lens, body in zip(sections[1::2], sections[2::2]) if _complete_section(body)}
-    return [lens for lens in expected_lenses if lens.lower() not in complete]
+    states = {}
+    for lens, body in zip(sections[1::2], sections[2::2]):
+        key = lens.lower()
+        if re.search(r"(?m)^(?:#{1,6}[ \t]+|Findings:[ \t]*|\|[^\n]*?\|[ \t]*)?Uncovered\b", body):
+            states[key] = "partial"
+        elif states.get(key) != "partial":
+            states[key] = "complete" if _complete_section(body) else "malformed"
+    return {lens: states.get(lens.lower(), "missing") for lens in expected_lenses}
 
 
 def _iter_bounded_lines(path: Path, max_bytes: int = MAX_STREAM_PARSE_BYTES):
@@ -375,55 +383,9 @@ def parse_mcode_output(
     }
 
 
-def parse_grok_output(exit_code: int, timed_out: bool, raw_stdout: str) -> dict[str, Any]:
-    data = extract_json_object(raw_stdout)
-    report = ""
-    session_id = ""
-    usage: dict[str, Any] = {}
-    steps: int | None = None
-    is_error = False
-    err_msg = ""
-
-    if data:
-        session_id = sanitize_session_id(str(data.get("session_id") or data.get("sessionId") or ""))
-        for key in ("result", "response", "text", "final", "content", "output"):
-            val = data.get(key)
-            if isinstance(val, str) and val.strip():
-                report = val.strip()
-                break
-        if isinstance(data.get("usage"), dict):
-            usage = data["usage"]
-        raw_turns = data.get("num_turns") or data.get("turns")
-        if isinstance(raw_turns, int):
-            steps = raw_turns
-        is_error = bool(data.get("is_error") or data.get("error"))
-        if data.get("error"):
-            err_msg = str(data["error"])[:200]
-    else:
-        report = strip_ansi(raw_stdout).strip()
-
-    anomalies: list[str] = []
-    if timed_out:
-        status = "timeout_partial" if report and not is_error else "timeout"
-        anomalies.append("grok timed out" + (" (preserved partial output)" if report else ""))
-    elif exit_code == 0 and report and not is_error:
-        status = "success"
-    else:
-        status = "failed"
-        anomalies.append(f"grok failed: {err_msg or f'exit={exit_code}'}")
-
-    return {
-        "status": status,
-        "session_id": session_id,
-        "steps": steps,
-        "usage": usage,
-        "report": report,
-        "anomalies": anomalies,
-    }
-
-
 def parse_opencode_stream(exit_code: int, timed_out: bool, stream_path: Path) -> dict[str, Any]:
     session_id = ""
+    stream_error = False
     steps = 0
     tool_calls = 0
     text_parts: list[str] = []
@@ -466,6 +428,7 @@ def parse_opencode_stream(exit_code: int, timed_out: bool, stream_path: Path) ->
                 if err:
                     errors.append(f"tool {ev.get('tool')}: {str(err)[:160]}")
             elif ev_type == "error":
+                stream_error = True
                 errors.append(str(ev.get("error") or ev)[:200])
 
     report = "\n\n".join(text_parts).strip()
@@ -488,6 +451,7 @@ def parse_opencode_stream(exit_code: int, timed_out: bool, stream_path: Path) ->
         "status": status,
         "session_id": session_id,
         "steps": steps,
+        "stream_error": stream_error,
         "tool_calls": tool_calls,
         "usage": {
             "input_tokens": tokens_in,

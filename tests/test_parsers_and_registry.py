@@ -19,6 +19,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 import adapters
 import audit_runner
+import grok_adapter
 import parsers
 import process_exec as pexec
 import registry
@@ -38,14 +39,11 @@ class RegistryAndConfigTests(unittest.TestCase):
         self.assertEqual(registry.resolve_effort("codex", "", "standard"), ("", ""))
         self.assertEqual(registry.resolve_effort("codex", "", "deep"), ("xhigh", "explicit"))
 
-        self.assertEqual(registry.recommended_timeout_sec("codex", "high", ["code-review"]), 600)
-        self.assertEqual(registry.recommended_timeout_sec("codex", "xhigh", ["code-review"]), 900)
-        self.assertEqual(registry.recommended_timeout_sec("codex", "", ["code-review"], local_effort="xhigh"), 900)
-        self.assertEqual(
-            registry.recommended_timeout_sec("codex", "", ["code-review", "ripple", "security"]),
-            900,
-        )
-        self.assertEqual(registry.recommended_timeout_sec("grok", "xhigh", ["code-review"]), 900)
+        for cli in ("codex", "claude", "agy", "mcode"):
+            self.assertEqual(registry.resolve_timeout(cli, "", 2, {}, None), (900, "default"))
+            self.assertEqual(registry.resolve_timeout(cli, "", 3, {}, None), (1500, "lens_count"))
+        for cli in ("grok", "opencode"):
+            self.assertEqual(registry.resolve_timeout(cli, "", 1, {}, None), (1500, "cli_default"))
 
         self.assertEqual(registry.extract_agy_effort_suffix("model-a-medium"), "medium")
         self.assertEqual(registry.extract_agy_effort_suffix("Model A (XHigh)"), "xhigh")
@@ -85,7 +83,8 @@ class RegistryAndConfigTests(unittest.TestCase):
             self.assertTrue(registry.is_slow_reviewer("opencode", "vendor/slow-tier/model-x", loaded))
             self.assertEqual(registry.lens_budget_for("opencode", "vendor/slow-tier/model-x", loaded), 2)
             self.assertEqual(registry.resolve_effort("codex", "", "", loaded), ("high", "user config"))
-            self.assertEqual(registry.recommended_timeout_sec("codex", "", [], cfg=loaded), 750)
+            self.assertEqual(registry.resolve_timeout("codex", "", 3, loaded, None), (750, "user config"))
+            self.assertEqual(registry.resolve_timeout("codex", "", 3, loaded, 60), (60, "explicit"))
 
             bad_file = Path(tmp) / "bad.json"
             bad_file.write_text(json.dumps({"unknown_key": 1}), encoding="utf-8")
@@ -264,7 +263,15 @@ Uncovered: git history unavailable
         report += "\n```markdown\n### Lens: ripple\nInspected scope: b.py\nNo findings\n```"
         expected = ["code-review", "security", "reframe", "alternatives", "archaeology", "ripple"]
         self.assertEqual(
-            parsers.find_missing_lenses(report, expected), ["reframe", "alternatives", "archaeology", "ripple"]
+            parsers.lens_coverage(report, expected),
+            {
+                "code-review": "complete",
+                "security": "complete",
+                "reframe": "malformed",
+                "alternatives": "malformed",
+                "archaeology": "partial",
+                "ripple": "malformed",
+            },
         )
 
     def test_list_fences_exclude_examples_without_hiding_the_next_lens(self) -> None:
@@ -278,7 +285,9 @@ Uncovered: git history unavailable
 Inspected scope: b.py
 No findings"""
             with self.subTest(marker=marker):
-                self.assertEqual(parsers.find_missing_lenses(report, ["security", "ripple"]), ["security"])
+                self.assertEqual(
+                    parsers.lens_coverage(report, ["security", "ripple"]), {"security": "missing", "ripple": "complete"}
+                )
 
     def test_example_and_cut_off_finding_are_not_completed_checks(self) -> None:
         report = """````markdown
@@ -291,7 +300,10 @@ No findings
 Inspected scope: a.py
 No findings
 [P1"""
-        self.assertEqual(parsers.find_missing_lenses(report, ["architecture", "ripple"]), ["architecture", "ripple"])
+        self.assertEqual(
+            parsers.lens_coverage(report, ["architecture", "ripple"]),
+            {"architecture": "missing", "ripple": "malformed"},
+        )
 
     def test_codex_sandbox_marker_excludes_timeouts_reports_and_unrelated_errors(self) -> None:
         blocked = "sandbox_apply: Operation not permitted"
@@ -438,7 +450,7 @@ No findings
         self.assertEqual(m_ok["model"], "minimax/M")
 
         g_payload = json.dumps({"session_id": "gk-1", "result": "Grok body", "num_turns": 3})
-        g_ok = parsers.parse_grok_output(0, False, g_payload)
+        g_ok = grok_adapter.parse_grok_output(0, False, g_payload)
         self.assertEqual(g_ok["status"], "success")
         self.assertEqual(g_ok["steps"], 3)
 

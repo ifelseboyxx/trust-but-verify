@@ -4,7 +4,9 @@
 Subcommands:
   probe   --cli codex,claude,opencode,agy,grok,kimi,mcode [--offline]
   prepare --repo <path> [--diff HEAD|BRANCH|<range>] [--paths p1,p2] [--keep-build] [--work-dir <dir>]
-  run     --repo <path> --jobs <jobs.json> --work-dir <dir> [--keep-workdir] [--out <json>]
+  run     --repo <path> --jobs <jobs.json> --work-dir <dir> [--keep-workdir] [--out <json>] [--only <id>[,<id>...]]
+  status  --work-dir <dir> [--wait <seconds>] [--since <revision>]
+  cancel  --work-dir <dir> --only <id>
   verify  --repo <path> --work-dir <dir> [--keep-workdir]
   cleanup --work-dir <dir>
 """
@@ -12,12 +14,9 @@ Subcommands:
 from __future__ import annotations
 
 import argparse
-import concurrent.futures
 import json
 import re
 import sys
-import threading
-import time
 from pathlib import Path
 from typing import Any
 
@@ -30,13 +29,16 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
 import adapters
+import dispatch
+import grok_adapter
+import models
 import process_exec as pexec
+import progress
 import registry
 import session_store
 import user_config
 import workspace
 
-HEARTBEAT_SEC = 60.0
 ALL_CLIS = tuple(registry.PROFILES.keys())
 TOOL_NAME = session_store.TOOL_NAME
 TEMP_DIR_PREFIX = session_store.TEMP_DIR_PREFIX
@@ -44,7 +46,6 @@ OWNER_MARKER = session_store.OWNER_MARKER
 JOB_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 MAX_JOBS = 12
 MAX_JOBS_FILE_BYTES = 256 * 1024
-MAX_TIMEOUT_SEC = 3600
 
 # Backwards-compatible internal alias used by unit tests.
 _write_owner_marker = session_store.write_owner_marker
@@ -65,30 +66,44 @@ def _emit_json(payload: dict[str, Any], out_path: Path | None = None) -> None:
 def cmd_probe(args: argparse.Namespace) -> int:
     cfg = user_config.load_user_config(Path(args.config) if getattr(args, "config", "") else None)
     raw = [c.strip() for c in args.cli.split(",") if c.strip()] if args.cli else list(ALL_CLIS)
-    targets: list[str] = []
-    seen: set[str] = set()
+    items = {}
+    reviewers = {}
     for item in raw:
-        canon = registry.canonical_cli(item, cfg)
-        if canon not in registry.PROFILES:
-            _log(f"unknown reviewer CLI: {item}")
-            return 1
-        if canon not in seen:
-            seen.add(canon)
-            targets.append(canon)
-
-    items: dict[str, Any] = {}
-    for cli in targets:
-        info = registry.probe_local_cli(cli, offline=args.offline, cfg=cfg)
-        if cli == "codex" and info.get("binary"):
-            mode, blocked = pexec.probe_codex_sandbox(str(info["binary"]))
-            info["sandbox_mode"] = mode
-            info["nested_sandbox_blocked"] = blocked
-        items[cli] = info
-
-    payload: dict[str, Any] = {"clis": items}
-    if cfg.get("loaded") or cfg.get("error"):
-        payload["user_config"] = cfg
-    _emit_json(payload)
+        cli, model, source = registry.resolve_cli_and_model(item, "", cfg)
+        discover = cli not in registry.PROFILES
+        if discover:
+            cli = "opencode"
+        if cli not in items:
+            info = registry.probe_local_cli(cli, offline=args.offline, cfg=cfg)
+            binary = info.get("binary")
+            if cli == "codex" and binary:
+                info["sandbox_mode"], info["nested_sandbox_blocked"] = pexec.probe_codex_sandbox(str(binary))
+            if cli == "grok" and binary:
+                info.update(grok_adapter.probe(str(binary)))
+            items[cli] = info
+        info = items[cli]
+        if discover:
+            selection = models.resolve_name(item, info)
+            if selection["status"] != "resolved":
+                reviewers[item] = selection
+                continue
+            model, source = selection["model"], selection["model_source"]
+        effective = model or info.get("local_config_model", "")
+        timeout, timeout_source = registry.resolve_timeout(cli, effective, 1, cfg, None)
+        reviewers[item] = {
+            "recommended_timeout_sec": timeout,
+            "timeout_source": timeout_source,
+            "status": "resolved",
+            "cli": cli,
+            "model": model,
+            "model_source": source or ("local config" if effective else "CLI default"),
+            "lens_budget": registry.lens_budget_for(cli, effective, cfg),
+        }
+    if args.cli:
+        for info in items.values():
+            info.pop("available_models", None)
+    config = cfg if cfg.get("loaded") or cfg.get("error") else {"loaded": False}
+    _emit_json({"clis": items, "reviewers": reviewers, "user_config": config})
     return 0
 
 
@@ -178,7 +193,7 @@ def _load_jobs(
             work_dir=work_dir,
             validate_file=session_store.validate_workdir_file,
             job_id_re=JOB_ID_RE,
-            max_timeout_sec=MAX_TIMEOUT_SEC,
+            max_timeout_sec=user_config.MAX_TIMEOUT_SEC,
             config_path=config_path,
         )
         requests.append(req)
@@ -194,10 +209,10 @@ def _validate_request_budgets(
         if cli not in adapters.DISPATCH:
             raise ValueError(f"job {req.job_id}: unsupported reviewer CLI: {req.cli}")
         eff_model = resolved_model
-        if not eff_model:
+        if not eff_model or cli == "opencode":
             if cli not in defaults_cache:
                 defaults_cache[cli] = adapters.resolve_local_defaults(cli, cfg)
-            eff_model = defaults_cache[cli][0]
+            eff_model = resolved_model or defaults_cache[cli][0]
         budget = registry.lens_budget_for(cli, eff_model, cfg)
         if len(req.lenses) > budget:
             raise ValueError(
@@ -237,6 +252,7 @@ def cmd_run(args: argparse.Namespace) -> int:
                 "workdir_retained_reason": "dirty_baseline",
                 "baseline": baseline,
                 "results": [],
+                "coverage": {},
             },
             out_path,
         )
@@ -251,6 +267,14 @@ def cmd_run(args: argparse.Namespace) -> int:
         _log(str(err))
         return 1
 
+    if out_path in (
+        work_dir / session_store.BASELINE_FILENAME,
+        work_dir / dispatch.CHECKPOINT,
+        work_dir / progress.FILENAME,
+        work_dir / OWNER_MARKER,
+        jobs_path.resolve(),
+    ):
+        raise ValueError("--out conflicts with review inputs or state")
     baseline_before, dirty_pre = session_store.load_baseline_strict(work_dir, repo_root)
     if dirty_pre is not None or baseline_before is None:
         return halt_dirty(
@@ -259,10 +283,15 @@ def cmd_run(args: argparse.Namespace) -> int:
 
     try:
         requests = _load_jobs(jobs_path, repo_root, work_dir, config_path=cfg_path)
+        snapshot = work_dir / progress.FILENAME
+        if snapshot in (jobs_path.resolve(), Path(cfg["path"]).resolve()) or any(
+            snapshot in (req.brief_path, req.diff_path) for req in requests
+        ):
+            raise ValueError("progress file conflicts with review inputs")
         previous = {req.previous_digest for req in requests if req.previous_digest}
         if previous and previous != {baseline_before["digest"]}:
             raise ValueError("previous_digest differs from prepare. Start a fresh Cold review.")
-        if previous:
+        if previous or args.only:
             preflight = workspace.verify_baseline(repo_root, baseline_before)
             if not preflight["clean"]:
                 return halt_dirty(str(work_dir), preflight)
@@ -271,67 +300,29 @@ def cmd_run(args: argparse.Namespace) -> int:
         _log(f"failed to parse jobs: {err}")
         return 1
 
-    done_event = threading.Event()
-    active_ids = {r.job_id for r in requests}
-    active_lock = threading.Lock()
-    started_at = time.monotonic()
-
-    def _heartbeat() -> None:
-        while not done_event.wait(HEARTBEAT_SEC):
-            elapsed = int(time.monotonic() - started_at)
-            with active_lock:
-                pending = sorted(active_ids)
-            if pending:
-                _log(f"still waiting on {', '.join(pending)} ({elapsed}s elapsed)")
-
-    threading.Thread(target=_heartbeat, daemon=True).start()
-
-    results: list[dict[str, Any]] = []
+    if out_path:
+        if any(out_path in (req.brief_path, req.diff_path) for req in requests):
+            raise ValueError("--out conflicts with review inputs")
+        out_path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        max_workers = min(len(requests), 6)
-        with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
-            future_map = {}
-            for req in requests:
-                canon = registry.canonical_cli(req.cli, cfg)
-                cached = defaults_cache.get(canon)
-                fut = (
-                    pool.submit(adapters.run_adapter, req, cfg, local_defaults=cached)
-                    if cached is not None
-                    else pool.submit(adapters.run_adapter, req, cfg)
-                )
-                future_map[fut] = req
-            ordered: dict[str, dict[str, Any]] = {}
-            for future in concurrent.futures.as_completed(future_map):
-                req = future_map[future]
-                try:
-                    res = future.result()
-                # Worker-pool boundary: convert any unexpected adapter exception into a structured job failure.
-                except Exception as exc:  # noqa: BLE001
-                    res = adapters.build_job_result(
-                        req,
-                        cli=registry.canonical_cli(req.cli, cfg),
-                        status="failed",
-                        duration_sec=round(time.monotonic() - started_at, 1),
-                        exit_code=1,
-                        missing_lenses=list(req.lenses),
-                        anomalies=[f"execution error: {exc}"],
-                    )
-                with active_lock:
-                    active_ids.discard(req.job_id)
-                _log(f"{req.job_id} finished: status={res['status']} ({res['duration_sec']}s)")
-                ordered[req.job_id] = res
-            results = [ordered[r.job_id] for r in requests]
-    finally:
-        done_event.set()
+        results = dispatch.execute(requests, cfg, defaults_cache, args.only, baseline_before["digest"], out_path, _log)
+    except (ValueError, OSError) as err:
+        _log(f"dispatch failed: {err}")
+        check = workspace.verify_baseline(repo_root, baseline_before)
+        if not check["clean"]:
+            return halt_dirty(str(work_dir), check)
+        return 1
 
-    has_failed_job = any(r.get("status") == "failed" for r in results)
+    has_failed_job = any(r["status"] != "success" for r in results)
     baseline_check, cleaned_up, retained_reason = session_store.finalize_session(
         repo_root,
         work_dir,
         baseline_before,
-        keep_workdir=args.keep_workdir,
+        keep_workdir=args.keep_workdir or bool(out_path and session_store.is_within(out_path, work_dir)),
         has_failed_job=has_failed_job,
     )
+    if not cleaned_up and baseline_check["clean"]:
+        dispatch.save_checkpoint(work_dir, baseline_before["digest"], requests, results, clean=True)
     _emit_json(
         {
             "repo_root": str(repo_root),
@@ -340,6 +331,7 @@ def cmd_run(args: argparse.Namespace) -> int:
             "workdir_retained_reason": retained_reason,
             "baseline": baseline_check,
             "results": results,
+            "coverage": dispatch.coverage(results),
         },
         out_path,
     )
@@ -397,6 +389,19 @@ def cmd_cleanup(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_status(args: argparse.Namespace) -> int:
+    _emit_json(progress.status(Path(args.work_dir).expanduser(), args.wait, args.since))
+    return 0
+
+
+def cmd_cancel(args: argparse.Namespace) -> int:
+    if not JOB_ID_RE.fullmatch(args.only):
+        raise ValueError("invalid Batch ID")
+    dispatch.cancel(Path(args.work_dir).expanduser(), args.only)
+    _emit_json({"cancel_requested": args.only})
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=f"{TOOL_NAME} deterministic review runner")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -424,6 +429,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--out", default="", help="Optional path outside repo to save JSON summary")
     p_run.add_argument("--config", default="", help="Optional path to user config JSON")
 
+    p_run.add_argument("--only", help="Rerun comma-separated Batch IDs from a retained review and merge results")
+    p_status = sub.add_parser("status", help="Check Reviewer startup and progress without reading reports")
+    p_status.add_argument("--work-dir", required=True)
+    p_status.add_argument("--wait", type=int, default=0, help="Wait up to 60 seconds for startup or a change")
+    p_status.add_argument("--since", default="", help="Revision from the previous status response")
+    p_cancel = sub.add_parser("cancel", help="Request cancellation of one active Batch")
+    p_cancel.add_argument("--work-dir", required=True)
+    p_cancel.add_argument("--only", required=True, help="Batch ID")
+
     p_verify = sub.add_parser("verify", help="Verify Zero-write baseline after local review and clean up work_dir")
     p_verify.add_argument("--repo", required=True, help="Target repository root")
     p_verify.add_argument("--work-dir", required=True, help="Work directory from prepare")
@@ -441,11 +455,24 @@ def main(argv: list[str] | None = None) -> int:
         "probe": cmd_probe,
         "prepare": cmd_prepare,
         "run": cmd_run,
+        "status": cmd_status,
+        "cancel": cmd_cancel,
         "verify": cmd_verify,
         "cleanup": cmd_cleanup,
     }
     handler = handlers.get(args.command)
-    return handler(args) if handler else 1
+    try:
+        if (
+            args.command in ("prepare", "run", "verify", "cleanup")
+            and args.work_dir
+            and Path(args.work_dir).expanduser().is_dir()
+        ):
+            with dispatch.exclusive(Path(args.work_dir).expanduser()):
+                return handler(args)
+        return handler(args)
+    except (ValueError, OSError) as err:
+        _log(f"{args.command} failed: {err}")
+        return 1
 
 
 if __name__ == "__main__":

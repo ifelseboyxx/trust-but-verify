@@ -9,10 +9,12 @@ import signal
 import subprocess
 import threading
 import time
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Callable
 
 import parsers
+import progress
 import session_store
 
 HOST_SESSION_ENV_VARS: tuple[str, ...] = (
@@ -187,18 +189,35 @@ def _feed_stdin(pipe: Any, data: bytes) -> None:
             pass
 
 
-def _wait_after_eof(proc: subprocess.Popen[Any], deadline: float, timed_out: bool) -> bool:
-    """Wait up to remaining deadline when child closes stdout/stderr before exiting."""
-    if timed_out or proc.poll() is not None:
-        return timed_out
-    remaining = deadline - time.monotonic()
-    if remaining <= 0:
-        return True
+class Cancelled(Exception):
+    """The runner received a cancellation for this Batch."""
+
+
+cancel_fd: ContextVar[int | None] = ContextVar("cancel_fd", default=None)
+
+
+def check_cancelled() -> None:
+    fd = cancel_fd.get()
+    if fd is None:
+        return
     try:
-        proc.wait(timeout=remaining)
-        return False
-    except subprocess.TimeoutExpired:
-        return True
+        if os.read(fd, 1):
+            raise Cancelled()
+    except BlockingIOError:
+        return
+
+
+def _wait_after_eof(proc: subprocess.Popen[Any], deadline: float, timed_out: bool) -> bool:
+    while not timed_out and proc.poll() is None:
+        check_cancelled()
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return True
+        try:
+            proc.wait(timeout=min(remaining, 0.5))
+        except subprocess.TimeoutExpired:
+            continue
+    return timed_out
 
 
 def _cleanup_proc(
@@ -224,6 +243,7 @@ def _cleanup_proc(
 def _spawn_with_selector(
     cmd: list[str], *, cwd: Path, env: dict[str, str], stdin_pipe: bool
 ) -> tuple[subprocess.Popen[Any], selectors.BaseSelector]:
+    check_cancelled()
     proc = subprocess.Popen(
         cmd,
         cwd=str(cwd),
@@ -272,12 +292,15 @@ def _drain_process(
     grace_sec: float,
     on_stdout: Callable[[bytes], None],
     stderr_state: list[Any],
+    phase: str,
     on_eof: Callable[[], None] | None = None,
 ) -> bool:
     """Shared non-blocking selector loop, EOF wait, and process-group cleanup."""
     timed_out = False
     try:
+        progress.notify(phase)
         while sel.get_map():
+            check_cancelled()
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 timed_out = True
@@ -324,6 +347,7 @@ def run_capture(
     timeout_sec: float,
     timeout_sig: int = signal.SIGTERM,
     grace_sec: float = 5.0,
+    phase: str = "",
     max_stdout_bytes: int = MAX_CAPTURE_BYTES,
     truncated_out: list[bool] | None = None,
 ) -> tuple[int, str, str, bool]:
@@ -346,6 +370,7 @@ def run_capture(
     timed_out = _drain_process(
         proc,
         sel,
+        phase=phase,
         deadline=time.monotonic() + timeout_sec,
         timeout_sig=timeout_sig,
         grace_sec=grace_sec,
@@ -365,6 +390,7 @@ def run_stream_jsonl(
     env: dict[str, str],
     out_jsonl: Path,
     timeout_sec: float,
+    phase: str = "running",
     transform: Callable[[str], str | None],
     truncated_out: list[bool] | None = None,
     root_dir: Path | None = None,
@@ -423,6 +449,7 @@ def run_stream_jsonl(
         timed_out = _drain_process(
             proc,
             sel,
+            phase=phase,
             deadline=time.monotonic() + timeout_sec,
             timeout_sig=signal.SIGTERM,
             grace_sec=5.0,

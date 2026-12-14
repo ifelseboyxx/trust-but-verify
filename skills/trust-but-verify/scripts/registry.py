@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import process_exec as pexec
+import models
 import user_config
 
 try:
@@ -18,9 +18,10 @@ try:
 except ImportError:  # Python < 3.11
     tomllib = None  # type: ignore[assignment]
 
-DEFAULT_TIMEOUT_SEC = 600
-DEEP_TIMEOUT_SEC = 900
-OPENCODE_SALVAGE_TIMEOUT_SEC = 180
+DEFAULT_TIMEOUT_SEC = 900
+SLOW_TIMEOUT_SEC = 1800
+EXTENDED_TIMEOUT_SEC = 1500
+EXTENDED_LENS_COUNT = 3
 SLOW_REVIEWER_MAX_LENSES = 2
 NORMAL_MAX_LENSES = 4
 
@@ -128,8 +129,6 @@ MCODE_APPEND_SYSTEM_PROMPT = (
     "read-only commands only, skip images/PDFs/network/MCP/subagents, keep the repository untouched, "
     "and follow the Output language specified in the Brief."
 )
-
-GROK_DISALLOWED_TOOLS = "write,search_replace,image_gen,image_edit,ask_user_question"
 
 
 def canonical_cli(name: str, cfg: dict[str, Any] | None = None) -> str:
@@ -250,24 +249,22 @@ def lens_budget_for(cli: str, model: str = "", cfg: dict[str, Any] | None = None
     return cap
 
 
-def recommended_timeout_sec(
-    cli: str,
-    effort: str,
-    lenses: list[str] | None,
-    *,
-    local_effort: str = "",
-    cfg: dict[str, Any] | None = None,
-) -> int:
+def resolve_timeout(
+    cli: str, model: str, lens_count: int, cfg: dict[str, Any], explicit: int | None
+) -> tuple[int, str]:
+    if explicit is not None:
+        return explicit, "explicit"
     name = canonical_cli(cli, cfg)
-    rev_cfg = ((cfg or {}).get("reviewers") or {}).get(name) or {}
-    if isinstance(rev_cfg.get("timeout_sec"), int):
-        return rev_cfg["timeout_sec"]
-    effective_effort = (effort or local_effort).strip().lower()
-    if effective_effort == "xhigh":
-        return DEEP_TIMEOUT_SEC
-    if name == "codex" and len(lenses or []) >= 3:
-        return DEEP_TIMEOUT_SEC
-    return DEFAULT_TIMEOUT_SEC
+    configured = cfg.get("reviewers", {}).get(name, {}).get("timeout_sec")
+    if configured is not None:
+        return configured, "user config"
+    if is_slow_reviewer(name, model, cfg):
+        return SLOW_TIMEOUT_SEC, "slow_reviewer"
+    if name in ("grok", "opencode"):
+        return EXTENDED_TIMEOUT_SEC, "cli_default"
+    if lens_count >= EXTENDED_LENS_COUNT:
+        return EXTENDED_TIMEOUT_SEC, "lens_count"
+    return DEFAULT_TIMEOUT_SEC, "default"
 
 
 def _load_toml(path: Path) -> dict[str, Any]:
@@ -469,15 +466,8 @@ def probe_local_cli(
     elif name == "opencode":
         data = _read_json_file(Path.home() / ".config" / "opencode" / "opencode.json")
         local_model = str(data.get("model") or "") if isinstance(data.get("model"), str) else ""
-        if binary and not offline:
-            rc, stdout, _err, timed_out = pexec.run_bounded_probe(
-                [binary, "models"],
-                timeout_sec=15.0,
-                env=pexec.build_child_env(target_cli="opencode"),
-                max_bytes=1024 * 1024,
-            )
-            if not timed_out and rc == 0:
-                available_models = [line.strip() for line in stdout.splitlines() if "/" in line.strip()]
+        available_models = models.inventory(binary, data, offline=offline)
+        small_model = data.get("small_model")
 
     effective_model = str(rev_cfg.get("model") or local_model)
     result: dict[str, Any] = {
@@ -494,6 +484,9 @@ def probe_local_cli(
         result["user_config"] = dict(rev_cfg)
     if available_models:
         result["available_models"] = available_models
-    if name == "opencode" and offline:
-        result["offline"] = True
+    if name == "opencode":
+        if isinstance(small_model, str) and small_model.strip():
+            result["local_small_model"] = small_model.strip()
+        if offline:
+            result["offline"] = True
     return result

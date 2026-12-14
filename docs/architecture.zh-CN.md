@@ -20,9 +20,9 @@
 1. **第 1 层：Skill 控制面（`SKILL.md` + 6 份 `references/*.md`，由宿主 Agent 运行）**
    宿主 Agent 负责语义判断。它先推断审查范围、选定单端或多端执行模式、路由 16 个透镜并实时读取本机上游 Skill，再生成带范围约束的审查 Brief。执行完成后，由它对照本地源码核真，按你的提问语言写出最终报告。
 2. **第 2 层：确定性 Python 执行器（`scripts/*.py`，纯 Python 3.9+ 标准库）**
-   代码拆成 13 个职责单一的小模块（单文件均不超过 500 行），包揽所有必须稳定可复现的护栏。`probe` 只读探测本机 CLI 与配置，`prepare` 采集绑定目标仓库的运行前 SHA-256 快照，按需生成 `diff.patch`，`run` 负责多端并行派发、只读隔离、凭据剥离、有界流式解析、`opencode` 插件模型透传及 fail-closed 事后 SHA-256 门禁，`verify` 为单 Agent 模式提供同一套事后门禁与清理，`cleanup` 按归属标记安全清理临时目录。
+   执行器按职责拆分模块，每个文件最多 500 行。`probe` 检查 CLI 和配置，按名称查找候选模型。`prepare` 记录 SHA-256 基线并按需生成补丁。`run` 并行派发批次、隔离权限、解析输出并核对基线，`cancel` 可中止指定批次。`verify` 在本地审查结束后核对基线，`cleanup` 清理有归属标记的临时目录。
 3. **第 3 层：审查执行面（单 Agent 本地执行 或 7 个外部审查 CLI）**
-   有补丁时优先审查补丁。对于无法执行 shell 命令的审查端，宿主会在 Brief 中附上审查范围内的源码片段和相关 Git 或 PR 证据。
+   嵌套沙箱阻止 Codex 执行命令时，执行器按补丁和 `targets` 生成最多 96 KiB 的带行号摘录，并用符号匹配寻找可能的定义、调用方和测试。宿主核对匹配结果并补充必要的 Git 或 PR 证据。
 
 ## 六步执行流程
 
@@ -64,9 +64,15 @@
 
 ### 04. 执行过程与覆盖溯源
 
-每份报告开头都会写明执行模式（`cross-agent`、`local-subagent` 或 `local-inline`），多端模式下直接从输出流解析实际 CLI 版本、`session_id`、模型名、推理档位、耗时、步数与工具调用数、Token 用量。模型与档位严格按五级来源链填充（`parsed > explicit > user config > local config > CLI default`），绝不靠猜。超时截断（`timeout_partial`）、重试、补救轮次、漏审透镜（`missing_lenses`）与内置基线回退（`Lens Fallback`）都会紧贴溯源表下方逐条列清。
+每份报告开头都会写明执行模式（`cross-agent`、`local-subagent` 或 `local-inline`），多端模式下直接从输出流解析实际 CLI 版本、`session_id`、模型名、推理档位、耗时、步数与工具调用数、Token 用量。模型和档位优先采用审查端实际输出（`parsed`），其次是本次选定的设置、本地 CLI 配置（`local config`）和 `CLI default`。宿主将 `probe` 返回的非空模型 ID 连同 `model_source`（`user config`、`opencode.model`、`opencode.small_model` 或 `discovery`）写入 `jobs.json`。单独传入的模型记为 `explicit`，追问时沿用的模型记为 `previous run`。超时截断（`timeout_partial`）、重试、补救轮次、漏审透镜（`missing_lenses`）与内置基线回退（`Lens Fallback`）都会紧贴溯源表下方逐条列清。
 
-冷审时，`success` 只表示调用成功。每个透镜都要列出检查范围，并给出 `No findings` 或包含位置、问题、证据、目标状态和验证方法的完整发现。缺少这些内容的透镜列入 `missing_lenses`。宿主另行核验实际证据和透镜要求。追问直接核验答复。
+冷审时，`results` 中的批次只有在所有指定章节通过结构检查时才返回 `success`。正常退出但未交付完整报告的批次标为 `incomplete`。每节的 `lens_coverage` 分为完整（`complete`）、有明确证据缺口（`partial`）、缺节（`missing`）和结构不完整（`malformed`）。`missing_lenses` 只列缺节。顶层 `coverage` 按透镜汇总章节结构的完整性。宿主按透镜的完成标准逐项核对证据，将缺少证据的任务标为 `Uncovered`，重新统计完成审查的审查端和去重后的已知模型数。部分交付中有证据支持的发现仍可单独核实。追问单独核验直接答复。
+
+OpenCode 首轮最多 24 步。冷审结束时若仍有章节缺失或结构不完整，执行器可在原会话中关闭工具补写一次，最多额外用时 420 秒，保留首轮发现。超时后有可用文本的批次仍标为 `timeout_partial`。Grok 分别报告超时无输出、超时输出截断和 JSON 无效。
+
+后台派发后，宿主通过 `status --work-dir <dir> --wait 10` 核对各审查进程是否已启动，向用户列出模型、推理档位和透镜。随后用 `status --work-dir <dir> --since <revision> --wait 60` 等待变化。额度耗尽等需要用户处理的失败会优先提示，其他批次继续执行。进度快照不含审查正文，最终以基线核验后的结果为准。
+
+长任务可用 `cancel --work-dir <dir> --only <id>` 中止一个批次。沿用保留的工作目录、任务清单和输出路径，在原 `run` 命令后加 `--only <id>` 或 `--only <id1>,<id2>` 即可并行重跑选定的批次。任务清单仅允许调整 `timeout_sec`。执行器重新核对基线，在同一份结果中保留其他批次及重跑历史。使用 `--out` 时每完成一个批次就原子更新文件，待 `baseline.clean` 为 true 后再采纳结果。
 
 ## 目录结构与渐进披露
 
@@ -86,8 +92,8 @@ trust-but-verify/
 │   │   ├── lenses-critique.md    # 批判性思维 7 透镜
 │   │   ├── lenses-audit.md       # 工程治理与复盘 3 透镜
 │   │   └── lenses-product.md     # 产品体验 2 透镜（ux-friction、motion）
-│   └── scripts/                  # 纯 Python 3.9+ 标准库执行器（13 个模块，均 <= 500 行）
-│       ├── audit_runner.py       # 命令行入口：probe / prepare / run / verify / cleanup
+│   └── scripts/                  # 纯 Python 3.9+ 标准库执行器（每个模块 <= 500 行）
+│       ├── audit_runner.py       # 命令行入口：probe / prepare / run / cancel / verify / cleanup
 │       ├── safe_io.py            # dir_fd 锚定原子文件读写与仓外路径边界守卫
 │       ├── session_store.py      # 仓外目录、严格基线绑定与无竞态安全清理
 │       ├── baseline_gate.py      # Git/非 Git 磁盘直算 SHA-256 基线（含空目录与权限位）
@@ -97,9 +103,15 @@ trust-but-verify/
 │       ├── process_exec.py       # 有界子进程捕获/流式执行、进程组终止与凭据剥离脱敏
 │       ├── stream_filters.py     # 各 CLI JSONL 流式行裁剪过滤器
 │       ├── parsers.py            # 各 CLI stdout/stderr/JSONL 流与溯源信息解析器
-│       ├── adapters.py           # 任务解析、统一分派表与 codex / claude 适配器
-│       ├── opencode_adapter.py   # opencode --pure + models --verbose 透传与 180s 收尾轮
-│       └── cli_adapters_extra.py # agy / kimi / mcode / grok 适配器
+│       ├── adapters.py           # 任务解析、统一分派表与 claude 适配器
+│       ├── progress.py           # 后台启动确认与进度快照
+│       ├── dispatch.py           # 并行调度、取消、重跑和覆盖统计
+│       ├── evidence.py           # 有大小限制的带行号源码摘录
+│       ├── codex_adapter.py      # Codex 沙箱与材料传递
+│       ├── grok_adapter.py       # Grok 只读工具白名单与终止原因
+│       ├── models.py             # OpenCode 模型发现与候选匹配
+│       ├── opencode_adapter.py   # opencode --pure + models --verbose 透传与 420s 收尾轮
+│       └── cli_adapters_extra.py # agy / kimi / mcode 适配器
 ├── scripts/release_tool.py       # 发版 tag 校验与 CHANGELOG 发布说明提取工具
 └── tests/                        # 仓根单测套件（不随 Skill 分发进用户目录）
 ```
@@ -127,13 +139,15 @@ trust-but-verify/
 | `claude` | 正式 | `--tools "Read,Grep,Glob"` + `--permission-mode plan` + `--strict-mcp-config` | 1–4 |
 | `opencode` | 正式 | `--pure --agent plan`，禁用写/bash/MCP、隔离附件目录，通过 `opencode models --verbose` 通用透传插件注册模型 | 1–4 |
 | `agy` | 正式 | `--mode plan --disable-slash-commands`，禁用写/联网/子代理/`mcp(*)`，只读命令白名单正则 | 1–4 |
-| `grok` | 正式 | `--permission-mode plan --disable-web-search --no-subagents --no-memory --disallowed-tools` | 1–4 |
+| `grok` | 正式 | `--permission-mode plan --disable-web-search --no-subagents --no-memory --tools read_file,grep,list_dir --deny MCPTool` | 1–4 |
 | `kimi` | 正式（慢路由） | 冷审注入 `--agent-file` 禁用写/shell/联网/子代理工具（`-S` 追问受限于 Kimi CLI 参数互斥，沿用该会话原有配置） | 1–2 |
 | `mcode`（`minimax`） | 实验性 | 仅提示词约束 + 事后 SHA-256 零写入基线校验（无法事前拦截写操作） | 1–4 |
 
 ## 可选本机配置
 
-`lens_budget` 是每批透镜数的上限（可填 1–8）。执行器取配置值与模型上限中的较小值，普通模型最多 4 个，慢模型最多 2 个。`probe` 返回默认模型的实际预算。
+点名探测时，`probe` 在 JSON 中按名称返回 `resolved`、`ambiguous` 或 `not_found`。退出码 0 表示探测已完成，派发前还要检查每个名称的状态和 `model_source`。配置的别名优先。按名称匹配 OpenCode 模型时，执行器依次采用匹配的审查端配置、`model`、`small_model`。直接指定 OpenCode 时沿用其默认模型。
+
+`lens_budget` 是每批透镜数的上限（可填 1–8）。执行器取配置值与模型上限中的较小值，普通模型最多 4 个，慢模型最多 2 个。`probe` 返回默认模型的实际透镜预算和单透镜的建议超时 `recommended_timeout_sec`。普通批次默认 900 秒，Grok、OpenCode 或至少三个透镜的批次默认 1500 秒，慢模型默认 1800 秒。执行结果记录超时预算 `timeout_sec` 及来源 `timeout_source`。批次或审查端配置可指定 `timeout_sec`（1–7200 秒）。
 
 如果嵌套沙箱阻止执行 shell 命令，你可以明确允许 Codex 关闭自身的写入保护来运行 shell 命令。将本机配置中的 `reviewers.codex.allow_nested_sandbox_fallback` 设为 `true`，或仅在单次任务中将 `allow_nested_sandbox_fallback` 设为 `true`。如果外层沙箱允许写入，SHA-256 校验只能在运行结束后检测改动。
 

@@ -3,18 +3,22 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from pathlib import Path
 from typing import Any
 
+import models
 import parsers
 import process_exec as pexec
+import progress
 import registry
 import session_store
 import stream_filters
 
+OPENCODE_SALVAGE_TIMEOUT_SEC = 420
 OPENCODE_BASE_CFG: dict[str, Any] = {
-    "agent": {"plan": {"steps": 15}},
+    "agent": {"plan": {"steps": 24}},
     "permission": {
         "edit": "deny",
         "write": "deny",
@@ -51,100 +55,6 @@ def read_opencode_config(config_path: Path | None = None) -> dict[str, Any]:
         return {}
 
 
-def parse_opencode_models_verbose(stdout: str) -> dict[str, dict[str, Any]]:
-    """Parse `opencode models [provider] --verbose` into { 'provider/model_id': metadata_dict }."""
-    models: dict[str, dict[str, Any]] = {}
-    decoder = json.JSONDecoder()
-    pos = 0
-    length = len(stdout)
-    while pos < length:
-        nl = stdout.find("\n", pos)
-        if nl == -1:
-            break
-        header = stdout[pos:nl].strip()
-        pos = nl + 1
-        if not header or "/" not in header or header.startswith("{"):
-            continue
-        brace = stdout.find("{", pos)
-        if brace == -1:
-            break
-        # Ensure the JSON object immediately follows this header (no skipped model header).
-        between = stdout[pos:brace].strip()
-        if between:
-            continue
-        try:
-            obj, end = decoder.raw_decode(stdout, brace)
-        except ValueError:
-            pos = brace + 1
-            continue
-        if isinstance(obj, dict):
-            models[header] = obj
-        pos = end
-    return models
-
-
-def discover_opencode_models_verbose(binary: str, provider: str = "") -> dict[str, dict[str, Any]]:
-    """Run read-only `opencode models [provider] --verbose` with strict timeout and byte bounds."""
-    cmd = [binary, "models"]
-    if provider:
-        cmd.append(provider)
-    cmd.append("--verbose")
-    rc, stdout, _err, timed_out = pexec.run_bounded_probe(
-        cmd,
-        timeout_sec=15.0,
-        env=pexec.build_child_env(target_cli="opencode"),
-        max_bytes=4 * 1024 * 1024,
-    )
-    if not timed_out and rc == 0 and stdout:
-        return parse_opencode_models_verbose(stdout)
-    return {}
-
-
-def _extract_provider_entry(meta: dict[str, Any]) -> dict[str, Any]:
-    entry: dict[str, Any] = {}
-    for key in ("name", "limit", "capabilities", "variants", "options", "headers", "cost"):
-        val = meta.get(key)
-        if val is not None:
-            entry[key] = json.loads(json.dumps(val))
-    if "name" not in entry and isinstance(meta.get("id"), str):
-        entry["name"] = meta["id"]
-    return entry
-
-
-def resolve_opencode_model_meta(
-    model: str,
-    binary: str,
-    *,
-    local_cfg: dict[str, Any] | None = None,
-    verbose_models: dict[str, dict[str, Any]] | None = None,
-) -> tuple[dict[str, Any], list[str]]:
-    """Return (provider_config_patch_for_pure_mode, supported_variants) for any provider/model."""
-    if not model or "/" not in model:
-        return {}, []
-    provider, _, model_id = model.partition("/")
-    if not provider or not model_id:
-        return {}, []
-
-    cfg = local_cfg if local_cfg is not None else read_opencode_config()
-    providers = cfg.get("provider") if isinstance(cfg.get("provider"), dict) else {}
-    prov_obj = providers.get(provider) if isinstance(providers.get(provider), dict) else {}
-    static_models = prov_obj.get("models") if isinstance(prov_obj.get("models"), dict) else {}
-    if model_id in static_models and isinstance(static_models[model_id], dict):
-        variants_raw = static_models[model_id].get("variants")
-        variants = list(variants_raw.keys()) if isinstance(variants_raw, dict) else []
-        return {}, variants
-
-    discovered = verbose_models if verbose_models is not None else discover_opencode_models_verbose(binary, provider)
-    meta = discovered.get(model)
-    if not isinstance(meta, dict):
-        return {}, []
-    entry = _extract_provider_entry(meta)
-    variants_raw = entry.get("variants")
-    variants = list(variants_raw.keys()) if isinstance(variants_raw, dict) else []
-    patch = {"provider": {provider: {"models": {model_id: entry}}}}
-    return patch, variants
-
-
 def build_opencode_config_json(
     *,
     provider_patch: dict[str, Any] | None = None,
@@ -153,11 +63,11 @@ def build_opencode_config_json(
     local_cfg: dict[str, Any] | None = None,
 ) -> str:
     cfg = json.loads(json.dumps(OPENCODE_SALVAGE_CFG if salvage else OPENCODE_BASE_CFG))
+    user_oc = local_cfg if local_cfg is not None else read_opencode_config()
+    mcp_cfg = user_oc.get("mcp")
+    if isinstance(mcp_cfg, dict) and mcp_cfg:
+        cfg["mcp"] = {name: {"enabled": False} for name in mcp_cfg}
     if not salvage:
-        user_oc = local_cfg if local_cfg is not None else read_opencode_config()
-        mcp_cfg = user_oc.get("mcp")
-        if isinstance(mcp_cfg, dict) and mcp_cfg:
-            cfg["mcp"] = {name: {"enabled": False} for name in mcp_cfg}
         ext_perm: dict[str, str] = {"*": "deny"}
         for d in allow_external_dirs:
             ext_perm[f"{d.resolve()}/*"] = "allow"
@@ -189,40 +99,9 @@ def _prepare_opencode_attachments(req: Any) -> tuple[list[Path], tuple[Path, ...
     return attached, (oc_dir,) if attached else ()
 
 
-def run_opencode(
-    req: Any,
-    binary: str,
-    timeout_sec: int,
-    *,
-    resolved_model: str,
-    resolved_effort: str,
-    local_model: str = "",
-    rev_cfg: dict[str, Any] | None = None,
-    local_cfg: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    del rev_cfg
-    oc_local_cfg = local_cfg if local_cfg is not None else read_opencode_config()
-    oc_local_model = local_model or (
-        str(oc_local_cfg.get("model") or "") if isinstance(oc_local_cfg.get("model"), str) else ""
-    )
-    effective_model = resolved_model or oc_local_model
-    provider_patch, supported_variants = resolve_opencode_model_meta(effective_model, binary, local_cfg=oc_local_cfg)
-
-    effort = resolved_effort
-    notes: list[str] = []
-    if effort and supported_variants:
-        effort, clamp_note = registry.clamp_effort(effort, supported_variants)
-        if clamp_note:
-            notes.append(clamp_note)
-
-    stream_path = req.work_dir / f"opencode-stream-{req.job_id}.jsonl"
-    title = req.title or f"trust-but-verify: {req.job_id}"
-    attached, allow_dirs = ([], ()) if req.resume_session else _prepare_opencode_attachments(req)
-    oc_cfg = build_opencode_config_json(
-        provider_patch=provider_patch, allow_external_dirs=allow_dirs, local_cfg=oc_local_cfg
-    )
-    oc_env = pexec.build_child_env({"OPENCODE_CONFIG_CONTENT": oc_cfg}, target_cli="opencode")
-
+def _review_command(
+    req: Any, binary: str, title: str, resolved_model: str, effort: str, attached: list[Path]
+) -> list[str]:
     cmd = [
         binary,
         "run",
@@ -251,32 +130,106 @@ def run_opencode(
             (
                 "Follow the attached read-only review Brief. Read any attached patch first. "
                 "Read only the attached files and repository source, make zero modifications, "
-                "and follow the Output language specified in the Brief."
+                "and follow the Output language specified in the Brief. Prioritize the requested checks. "
+                "Stop exploring in time to write every Lens section. Mark unresolved gaps Uncovered."
             ),
         ]
 
-    stream_trunc: list[bool] = []
-    rc, stderr, timed_out = pexec.run_stream_jsonl(
-        cmd,
-        cwd=req.repo_root,
-        env=oc_env,
-        out_jsonl=stream_path,
-        timeout_sec=timeout_sec,
-        transform=stream_filters.strip_opencode_line,
-        truncated_out=stream_trunc,
-        root_dir=req.work_dir,
+    return cmd
+
+
+def _model_startup_failure(parsed: dict[str, Any], stderr: str) -> bool:
+    if parsed["status"] != "failed" or parsed["steps"] or parsed["tool_calls"] or parsed["report"]:
+        return False
+    errors = "\n".join([stderr, *parsed["anomalies"]])
+    return bool(re.search(r"\b(?:provider)?model\s*not\s*found(?:error)?\b", parsers.strip_ansi(errors), re.IGNORECASE))
+
+
+def run_opencode(
+    req: Any,
+    binary: str,
+    timeout_sec: int,
+    *,
+    resolved_model: str,
+    resolved_effort: str,
+    local_model: str = "",
+    rev_cfg: dict[str, Any] | None = None,
+    local_cfg: dict[str, Any] | None = None,
+    catalog: models.Catalog | None = None,
+) -> dict[str, Any]:
+    del rev_cfg
+    oc_local_cfg = local_cfg if local_cfg is not None else read_opencode_config()
+    oc_local_model = local_model or (
+        str(oc_local_cfg.get("model") or "") if isinstance(oc_local_cfg.get("model"), str) else ""
     )
-    parsed = parsers.parse_opencode_stream(rc, timed_out, stream_path)
-    if stream_trunc:
-        parsed["anomalies"].append("opencode stream exceeded byte budget and was truncated")
-    needs_salvage = bool(
-        parsed.get("session_id")
-        and not parsed.get("report")
-        and (parsed["status"] == "timeout" or (rc == 0 and int(parsed.get("steps") or 0) > 0))
-    )
+    effective_model = resolved_model or oc_local_model
+    if catalog is None:
+        catalog = models.catalog(binary, [effective_model], oc_local_cfg)
+    stream_path = req.work_dir / f"opencode-stream-{req.job_id}.jsonl"
+    title = req.title or f"trust-but-verify: {req.job_id}"
+    attached, allow_dirs = ([], ()) if req.resume_session else _prepare_opencode_attachments(req)
+    anomalies: list[str] = []
+    retry = None
+    deadline = time.monotonic() + timeout_sec
+    remaining = float(timeout_sec)
+    while True:
+        provider_patch, variants = models.resolve_opencode_model_meta(effective_model, oc_local_cfg, catalog, anomalies)
+        effort, clamp_note = resolved_effort, ""
+        if effort and variants:
+            effort, clamp_note = registry.clamp_effort(effort, variants)
+        if clamp_note:
+            progress.notify("settings", effort=effort or "CLI default")
+        notes = [clamp_note] if clamp_note else []
+        oc_cfg = build_opencode_config_json(
+            provider_patch=provider_patch, allow_external_dirs=allow_dirs, local_cfg=oc_local_cfg
+        )
+        stream_trunc: list[bool] = []
+        rc, stderr, timed_out = pexec.run_stream_jsonl(
+            _review_command(req, binary, title, resolved_model, effort, attached),
+            cwd=req.repo_root,
+            env=pexec.build_child_env({"OPENCODE_CONFIG_CONTENT": oc_cfg}, target_cli="opencode"),
+            phase="retrying" if retry else "running",
+            out_jsonl=stream_path,
+            timeout_sec=remaining,
+            transform=stream_filters.strip_opencode_line,
+            truncated_out=stream_trunc,
+            root_dir=req.work_dir,
+        )
+        parsed = parsers.parse_opencode_stream(rc, timed_out, stream_path)
+        if stream_trunc:
+            parsed["anomalies"].append("opencode stream exceeded byte budget and was truncated")
+            break
+        if (
+            retry
+            or not effective_model
+            or effective_model in models.static_names(oc_local_cfg)
+            or not _model_startup_failure(parsed, stderr)
+        ):
+            break
+        catalog = models.catalog(binary, [effective_model], {}, deadline=deadline)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            anomalies.append("opencode model refresh exhausted the retry time budget")
+            break
+        retry = {"trigger": "model_not_found", "exit_code": rc, "duration_sec": round(timeout_sec - remaining, 1)}
+        anomalies.append(f"opencode model not found: {effective_model}. Refreshed metadata for one startup retry")
+
+    parsed["anomalies"][:0] = anomalies
+    if retry:
+        parsed["retry"] = retry
+    needs_salvage = _recovery_reason(req, parsed, rc)
     if needs_salvage:
-        trigger = "timeout" if parsed["status"] == "timeout" else "empty_exit"
-        _salvage_opencode(req, binary, resolved_model, effort, title, parsed, provider_patch, trigger=trigger)
+        _salvage_opencode(
+            req,
+            binary,
+            resolved_model,
+            effort,
+            title,
+            parsed,
+            provider_patch,
+            local_cfg=oc_local_cfg,
+            trigger=needs_salvage,
+        )
 
     pexec.append_stderr_anomaly(parsed, stderr)
     parsed["version"] = pexec.get_cli_version(binary)
@@ -288,6 +241,28 @@ def run_opencode(
     return parsed
 
 
+def _unfinished(report: str, lenses: list[str]) -> list[str]:
+    coverage = parsers.lens_coverage(report, lenses)
+    return [lens for lens, state in coverage.items() if state in ("missing", "malformed")]
+
+
+def _recovery_reason(req: Any, parsed: dict[str, Any], rc: int) -> str:
+    if not parsed.get("session_id"):
+        return ""
+    status = parsed["status"]
+    if status == "timeout":
+        return "timeout"
+    if status != "timeout_partial" and (rc or not parsed["steps"] or parsed.get("stream_error")):
+        return ""
+    if not parsed["report"]:
+        return "empty_exit"
+    if req.resume_session or req.previous_digest or not _unfinished(parsed["report"], req.lenses):
+        return ""
+    if status == "timeout_partial":
+        return "timeout_partial"
+    return "step_limit" if parsed["steps"] >= OPENCODE_BASE_CFG["agent"]["plan"]["steps"] else "incomplete"
+
+
 def _salvage_opencode(
     req: Any,
     binary: str,
@@ -297,10 +272,11 @@ def _salvage_opencode(
     parsed: dict[str, Any],
     provider_patch: dict[str, Any],
     *,
-    trigger: str = "timeout",
+    local_cfg: dict[str, Any],
+    trigger: str,
 ) -> None:
     salvage_path = req.work_dir / f"opencode-salvage-{req.job_id}.jsonl"
-    salvage_cfg = build_opencode_config_json(provider_patch=provider_patch, salvage=True)
+    salvage_cfg = build_opencode_config_json(provider_patch=provider_patch, salvage=True, local_cfg=local_cfg)
     salvage_env = pexec.build_child_env({"OPENCODE_CONFIG_CONTENT": salvage_cfg}, target_cli="opencode")
     cmd = [
         binary,
@@ -321,13 +297,16 @@ def _salvage_opencode(
         cmd += ["-m", model_flag]
     if effort:
         cmd += ["--variant", effort]
-    prompt = (
-        "Time limit reached and all tools are now disabled. Output the structured review report directly "
-        "from the evidence already gathered, following the Output language in the Brief and marking uncovered lenses."
-        if trigger == "timeout"
-        else "Previous round exited with empty report text and all tools are now disabled. Output the structured "
-        "review report directly from the evidence already gathered, following the Output language in the Brief."
-    )
+    requested = _unfinished(parsed["report"], req.lenses)
+    prompt = "Use only the evidence already gathered. All tools are disabled. Follow the Brief's output language. "
+    if req.resume_session or req.previous_digest:
+        prompt += "Answer the Follow-up directly with evidence or explain why it is Inconclusive."
+    else:
+        prompt += (
+            "Write only the following Lens sections using the Brief's required format. "
+            "Mark evidence gaps Uncovered. For clean checks, end with a line containing only No findings. "
+            "Lens IDs: " + ", ".join(requested)
+        )
     cmd += ["--", prompt]
     started = time.monotonic()
     s_trunc: list[bool] = []
@@ -335,8 +314,9 @@ def _salvage_opencode(
         cmd,
         cwd=req.repo_root,
         env=salvage_env,
+        phase="salvaging",
         out_jsonl=salvage_path,
-        timeout_sec=registry.OPENCODE_SALVAGE_TIMEOUT_SEC,
+        timeout_sec=OPENCODE_SALVAGE_TIMEOUT_SEC,
         transform=stream_filters.strip_opencode_line,
         truncated_out=s_trunc,
         root_dir=req.work_dir,
@@ -351,33 +331,54 @@ def _salvage_opencode(
         "trigger": trigger,
         "status": salvaged["status"],
         "duration_sec": dur,
+        "timeout_sec": OPENCODE_SALVAGE_TIMEOUT_SEC,
         "steps": salvaged.get("steps"),
         "usage": salvaged.get("usage", {}),
         "exit_code": s_rc,
         "anomalies": s_anomalies,
     }
-    if salvaged["report"]:
-        r1_usage = parsed.get("usage") if isinstance(parsed.get("usage"), dict) else {}
-        r2_usage = salvaged.get("usage") if isinstance(salvaged.get("usage"), dict) else {}
-        if trigger == "timeout":
-            parsed["status"] = "timeout_partial"
-            note = f"opencode round 1 timed out with 0 text bytes; tool-free salvage produced partial report in {dur}s"
+    parsed["steps"] += salvaged["steps"]
+    parsed["tool_calls"] += salvaged["tool_calls"]
+    parsed["usage"] = {
+        "scope": "round1+salvage",
+        **{key: round(value + salvaged["usage"][key], 6) for key, value in parsed["usage"].items()},
+    }
+    _merge_salvage(req, parsed, salvaged, requested)
+
+
+def _merge_salvage(req: Any, parsed: dict[str, Any], salvaged: dict[str, Any], requested: list[str]) -> None:
+    outcome = parsed["salvage"]
+    trigger = outcome["trigger"]
+    dur = outcome["duration_sec"]
+    text = salvaged["report"]
+    if not text or salvaged["status"] not in ("success", "timeout_partial"):
+        if salvaged["status"] == "timeout":
+            failure = "timeout"
+        elif outcome["exit_code"] or salvaged["stream_error"]:
+            failure = "cli_error"
         else:
-            parsed["status"] = (
-                "success"
-                if salvaged["status"] == "success"
-                else ("timeout_partial" if salvaged["status"] == "timeout_partial" else "failed")
-            )
-            note = f"opencode round 1 exited with 0 text bytes; tool-free salvage produced report in {dur}s"
-        parsed["report"] = salvaged["report"]
-        parsed["steps"] = int(parsed.get("steps") or 0) + int(salvaged.get("steps") or 0)
-        parsed["usage"] = {
-            "scope": "round1+salvage",
-            "input_tokens": int(r1_usage.get("input_tokens") or 0) + int(r2_usage.get("input_tokens") or 0),
-            "output_tokens": int(r1_usage.get("output_tokens") or 0) + int(r2_usage.get("output_tokens") or 0),
-            "reasoning_tokens": int(r1_usage.get("reasoning_tokens") or 0) + int(r2_usage.get("reasoning_tokens") or 0),
-            "cost": round(float(r1_usage.get("cost") or 0.0) + float(r2_usage.get("cost") or 0.0), 6),
-        }
-        parsed["anomalies"].append(note)
+            failure = "empty_output" if not text else "incomplete_stream"
+        outcome["failure_reason"] = failure
+        parsed["anomalies"].append(f"opencode tool-free salvage ({trigger}, {dur}s): {failure}")
+        return
+    states = parsers.lens_coverage(text, requested)
+    if (
+        not (req.resume_session or req.previous_digest)
+        and salvaged["status"] == "success"
+        and any(state != "complete" for state in states.values())
+    ):
+        outcome["status"] = "incomplete"
+    if parsed["report"]:
+        if all(state == "missing" for state in states.values()):
+            outcome["failure_reason"] = "timeout" if salvaged["status"] == "timeout_partial" else "missing_sections"
+            parsed["anomalies"].append("opencode salvage still lacks the requested sections")
+            return
+        # A salvage preamble must not invalidate a preceding clean "No findings" section.
+        combined = parsers.lens_coverage(parsed["report"], req.lenses)
+        combined.update({lens: state for lens, state in states.items() if state != "missing"})
+        parsed["lens_coverage"] = combined
+        parsed["report"] += "\n\n" + text
     else:
-        parsed["anomalies"].append(f"opencode tool-free salvage ({dur}s) produced no report text")
+        parsed["report"] = text
+    parsed["status"] = "timeout_partial" if trigger in ("timeout", "timeout_partial") else salvaged["status"]
+    parsed["anomalies"].append(f"opencode tool-free salvage ({trigger}, {dur}s) returned text")

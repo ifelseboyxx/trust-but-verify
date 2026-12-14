@@ -122,7 +122,7 @@ class SkillStructureTests(unittest.TestCase):
             self.assertTrue(allowed, f"unexpected file inside distribution skill directory: {rel}")
 
     def test_skill_links_and_script_references_exist(self) -> None:
-        link_re = re.compile(r"\[[^\]]+\]\(([^)#]+)(?:#[^)]*)?\)")
+        link_re = re.compile(r"\[[^\]]+\]\(([^)#]*)(?:#([^)]+))?\)")
         script_re = re.compile(r"python3\s+<skill_dir>/(scripts/[A-Za-z0-9_.-]+\.py)")
         md_files = [SKILL_MD] + sorted((SKILL_DIR / "references").glob("*.md"))
         for md in md_files:
@@ -131,8 +131,12 @@ class SkillStructureTests(unittest.TestCase):
                 href = m.group(1).strip()
                 if href.startswith(("http://", "https://", "mailto:", "file:///")):
                     continue
-                target = (md.parent / href).resolve()
+                target = (md.parent / href).resolve() if href else md
                 self.assertTrue(target.exists(), f"broken relative link in {md.relative_to(REPO_ROOT)}: {href}")
+                if anchor := m.group(2):
+                    headings = re.findall(r"^#{1,6} (.+)$", target.read_text(encoding="utf-8"), re.MULTILINE)
+                    anchors = {re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-") for h in headings}
+                    self.assertIn(anchor, anchors, f"missing heading in {target.name}: {anchor}")
             for m in script_re.finditer(text):
                 script_target = (SKILL_DIR / m.group(1)).resolve()
                 self.assertTrue(script_target.is_file(), f"missing script ref in {md.name}: {m.group(1)}")
@@ -294,6 +298,9 @@ class SkillStructureTests(unittest.TestCase):
                 continue
             rel = path.relative_to(REPO_ROOT).as_posix()
             if rel.startswith(IGNORED_SCAN_PREFIXES) or "__pycache__" in path.parts:
+                continue
+            if path.suffix == ".png":
+                self.assertTrue(path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"), f"invalid PNG signature: {rel}")
                 continue
             text = path.read_text(encoding="utf-8", errors="replace")
             self.assertIsNone(emoji_re.search(text), f"emoji found in tracked file: {rel}")

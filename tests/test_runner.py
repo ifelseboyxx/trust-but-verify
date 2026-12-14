@@ -84,8 +84,8 @@ pathlib.Path(args[args.index("-o") + 1]).write_text(answer, encoding="utf-8")
                 work = Path(self.invoke(repo, "prepare")["work_dir"])
                 if not fields:
                     brief = work / "brief.md"
-                    brief.write_text("Inspect supplied source: a.py:1 x = 1", encoding="utf-8")
-                    fields["brief_path"] = str(brief)
+                    brief.write_text("Inspect supplied material", encoding="utf-8")
+                    fields.update(brief_path=str(brief), targets=["a.py"])
                 job = dict(cli="codex", model="review-model", effort="high", lenses=lenses, **fields)
                 jobs = work / "jobs.json"
                 jobs.write_text(json.dumps([job]), encoding="utf-8")
@@ -93,9 +93,9 @@ pathlib.Path(args[args.index("-o") + 1]).write_text(answer, encoding="utf-8")
                     repo, "run", "--work-dir", str(work), "--jobs", str(jobs), "--config", str(root / "cfg")
                 )
                 result = summary["results"][0]
-                self.assertEqual(result["status"], "success", result)
+                self.assertEqual(result["status"], "success" if "resume_session" in job else "incomplete")
                 self.assertEqual(result["codex_input_mode"], "supplied")
-                self.assertTrue(summary["baseline"]["clean"] and summary["cleaned_up"])
+                self.assertTrue(summary["baseline"]["clean"] and summary["cleaned_up"] == ("resume_session" in job))
                 return result, summary["baseline"]["digest"]
 
             with (
@@ -104,7 +104,7 @@ pathlib.Path(args[args.index("-o") + 1]).write_text(answer, encoding="utf-8")
                 mock.patch("registry.probe_local_cli", return_value={}),
             ):
                 first, digest = review(["code-review", "ripple"])
-                self.assertEqual(first["missing_lenses"], ["ripple"])
+                self.assertEqual(first["lens_coverage"]["ripple"], "partial")
                 followup, _ = review(
                     ["code-review"],
                     resume_session=first["session_id"],
@@ -192,7 +192,7 @@ if "--version" in sys.argv:
     print("grok 1")
     sys.exit(0)
 pathlib.Path({str(calls)!r}).touch()
-answer = "Still checking" if "pending" in sys.argv else "Retract F01. See a.py:1."
+answer = "Still checking" if "pending" in pathlib.Path(sys.argv[sys.argv.index("--prompt-file")+1]).read_text() else "Retract F01. See a.py:1."
 print(json.dumps({{"session_id": "s1", "result": answer}}))
 """,
             )

@@ -356,7 +356,7 @@ time.sleep(5)
                     ),
                     cfg={},
                 )
-            self.assertEqual(r1["status"], "success")
+            self.assertEqual(r1["status"], "incomplete")
             self.assertEqual(r2["status"], "timeout")
             self.assertEqual(r2["report"], "")
             self.assertEqual(r2["missing_lenses"], ["code-review"])

@@ -173,7 +173,8 @@ print("OpenAI Codex v0.176.0\\nsession id: cx-cfg\\nmodel: parsed-cx", file=sys.
                     ),
                     cfg={},
                 )
-                self.assertEqual(km_res["status"], "success")
+                self.assertEqual(km_res["status"], "incomplete")
+                self.assertEqual(km_res["missing_lenses"], ["code-review"])
                 km_calls = [json.loads(line) for line in kimi_log.read_text(encoding="utf-8").splitlines()]
                 self.assertIn("--agent-file", km_calls[0])
                 profile = Path(km_calls[0][km_calls[0].index("--agent-file") + 1])

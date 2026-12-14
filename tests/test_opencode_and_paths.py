@@ -20,7 +20,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 import adapters
 import audit_runner
-import opencode_adapter
+import models
 import workspace
 
 
@@ -68,14 +68,14 @@ class OpenCodeAndPathsTests(unittest.TestCase):
             )
             + "\n"
         )
-        parsed = opencode_adapter.parse_opencode_models_verbose(verbose_stdout)
+        parsed = models.parse_opencode_models_verbose(verbose_stdout)
         self.assertEqual(sorted(parsed.keys()), ["router/vendor/model-alpha", "router/vendor/model-beta"])
 
-        patch, variants = opencode_adapter.resolve_opencode_model_meta(
+        patch, variants = models.resolve_opencode_model_meta(
             "router/vendor/model-alpha",
-            binary="/fake/opencode",
             local_cfg={"provider": {"router": {"npm": "@ai-sdk/openai-compatible"}}},
-            verbose_models=parsed,
+            catalog=models.Catalog(entries=parsed),
+            anomalies=[],
         )
         entry = patch["provider"]["router"]["models"]["vendor/model-alpha"]
         self.assertEqual(entry["name"], "Model Alpha")
@@ -83,11 +83,11 @@ class OpenCodeAndPathsTests(unittest.TestCase):
         self.assertEqual(variants, ["high", "xhigh"])
 
         # Static model in opencode.json needs no patch but still surfaces its variants.
-        static_patch, static_variants = opencode_adapter.resolve_opencode_model_meta(
+        static_patch, static_variants = models.resolve_opencode_model_meta(
             "static/m1",
-            binary="/fake/opencode",
             local_cfg={"provider": {"static": {"models": {"m1": {"variants": {"low": {}, "high": {}}}}}}},
-            verbose_models={},
+            catalog=models.Catalog(),
+            anomalies=[],
         )
         self.assertEqual(static_patch, {})
         self.assertEqual(static_variants, ["low", "high"])
