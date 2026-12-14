@@ -299,6 +299,9 @@ class SkillStructureTests(unittest.TestCase):
             rel = path.relative_to(REPO_ROOT).as_posix()
             if rel.startswith(IGNORED_SCAN_PREFIXES) or "__pycache__" in path.parts:
                 continue
+            if path.suffix == ".png":
+                self.assertTrue(path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"), f"invalid PNG signature: {rel}")
+                continue
             text = path.read_text(encoding="utf-8", errors="replace")
             self.assertIsNone(emoji_re.search(text), f"emoji found in tracked file: {rel}")
 
