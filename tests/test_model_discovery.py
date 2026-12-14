@@ -51,12 +51,23 @@ class ModelDiscoveryTests(unittest.TestCase):
             ((1, "", "token=abcdefghijk", False), "exit=1"),
             ((0, "not valid", "", False), "no metadata"),
             ((0, "other/model\n{}\n", "", False), "no metadata"),
-            ((0, "router/m\n" + '{"x":' * 2000 + "0" + "}" * 2000, "", False), "no metadata"),
+            ((0, 'router/m\n{"name":', "", False), "no metadata"),
         ]:
             with self.subTest(detail=detail), mock.patch.object(pexec, "run_bounded_probe", return_value=outcome):
                 cache = models.catalog("oc", ["router/m"], {})
                 self.assertIn(detail, cache.issues["router"])
                 self.assertNotIn("abcdefghijk", cache.issues["router"])
+
+    def test_discovery_reports_decoder_recursion_error(self) -> None:
+        # The nesting depth that triggers RecursionError varies across Python versions.
+        with (
+            mock.patch.object(pexec, "run_bounded_probe", return_value=(0, "router/m\n{}\n", "", False)),
+            mock.patch.object(json.JSONDecoder, "raw_decode", side_effect=RecursionError) as decode,
+        ):
+            cache = models.catalog("oc", ["router/m"], {})
+        decode.assert_called_once()
+        self.assertIn("no metadata", cache.issues["router"])
+        self.assertFalse(cache.entries)
 
     def run_review(self, attempts, initial: str = "", refresh: str = ""):
         with tempfile.TemporaryDirectory() as tmp:
