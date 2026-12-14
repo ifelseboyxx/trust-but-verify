@@ -4,6 +4,23 @@ All notable changes to `trust-but-verify` are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-14
+
+### Added
+
+- Track Reviewer startup, progress and failures with `status`. Cancel individual Batches or rerun selected Batches while preserving completed reports and earlier attempts.
+- Inspect coverage for each Lens. Reports distinguish complete, partial, missing and malformed sections and retain supported findings from partial reviews.
+- When a nested sandbox blocks Codex shell access, the runner supplies numbered source excerpts from the patch and target files, including potential definitions, callers and tests.
+
+### Changed
+
+- The runner records where each model selection came from and preserves that information across retries and Follow-ups.
+- Review timeouts account for the Reviewer and the number of assigned Lenses. OpenCode can resume an incomplete review once to finish missing or malformed sections.
+
+### Fixed
+
+- Resolve configured OpenCode models during discovery and distinguish Grok timeouts with empty or truncated output from invalid JSON.
+
 ## [0.3.1] - 2026-12-13
 
 ### Fixed
