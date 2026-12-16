@@ -103,6 +103,7 @@ def run_codex(
         parsed["codex_input_mode"] = "supplied"
     if cap_trunc or out_trunc:
         parsed["anomalies"].append("codex output exceeded byte budget and was truncated")
+    pexec.append_stderr_anomaly(parsed, stderr)
     parsed["notes"] = notes
     parsed["exit_code"] = rc
     return parsed

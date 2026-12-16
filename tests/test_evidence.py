@@ -116,6 +116,24 @@ class EvidenceTests(unittest.TestCase):
         self.assertIn("busy.js:1 const a = 1;", bundle)
         self.assertIn("Uncovered", bundle)
 
+    def test_eof_pure_deletion_hunk_produces_numbered_excerpt(self):
+        self.write("trim.py", "def keep():\n    a = 1\n    return a\n")
+        diff = (
+            "diff --git a/trim.py b/trim.py\n"
+            "--- a/trim.py\n"
+            "+++ b/trim.py\n"
+            "@@ -1,5 +1,3 @@\n"
+            " def keep():\n"
+            "     a = 1\n"
+            "     return a\n"
+            "-def removed():\n"
+            "-    return 0\n"
+        )
+        bundle = evidence.build_evidence(self.repo, diff, targets=[])
+        self.assertIn("trim.py:1 def keep():", bundle)
+        self.assertIn("trim.py:3     return a", bundle)
+        self.assertNotIn("has no matching changed lines", bundle)
+
 
 if __name__ == "__main__":
     unittest.main()

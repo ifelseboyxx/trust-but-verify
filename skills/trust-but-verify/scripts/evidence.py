@@ -49,7 +49,7 @@ SOURCE_TYPES = frozenset(
         ".swift",
     ]
 )
-HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d{1,9})(?:,(\d{1,9}))? @@")
+HUNK = re.compile(r"^@@ -\d+(?:,(\d{1,9}))? \+(\d{1,9})(?:,(\d{1,9}))? @@")
 DECLARATION = re.compile(
     r"^\s*(?:(?:export|default|public|private|static|async|pub)\s+)*"
     r"(?:function|def|class|fn|func|const|let|var)\s+([A-Za-z_]\w*)"
@@ -154,25 +154,31 @@ def _source_lines(data: bytes) -> list[str]:
 def _hunks(section: str, lines: list[str]) -> set[int]:
     """Only anchor new-side hunk lines when they agree with the current working tree."""
     positions: set[int] = set()
-    remaining = 0
+    old_rem = 0
+    new_rem = 0
+    row = 0
     for line in section.split("\n"):
         header = HUNK.match(line)
         if header:
-            start, count = header.groups()
+            old_count, start, new_count = header.groups()
             row = int(start) - 1
-            remaining = int(count) if count else 1
-            if remaining == 0 and lines:
+            old_rem = int(old_count) if old_count is not None else 1
+            new_rem = int(new_count) if new_count is not None else 1
+            if new_rem == 0 and lines:
                 positions.add(min(len(lines) - 1, max(0, row)))
-        elif remaining and line.startswith((" ", "+")):
+        elif new_rem and line.startswith((" ", "+")):
             if not 0 <= row < len(lines) or lines[row] != line[1:].removesuffix("\r"):
                 return set()
             if line.startswith("+"):
                 positions.add(row)
+            else:
+                old_rem = max(0, old_rem - 1)
             row += 1
-            remaining -= 1
-        elif remaining and line.startswith("-") and lines:
+            new_rem -= 1
+        elif old_rem and line.startswith("-") and lines:
             positions.add(min(len(lines) - 1, max(0, row)))
-    return set() if remaining and "\n# [truncated:" not in section else positions
+            old_rem -= 1
+    return set() if new_rem and "\n# [truncated:" not in section else positions
 
 
 def _windows(lines: list[str], positions: set[int], symbols: set[str]) -> list[tuple[int, int]]:

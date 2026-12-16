@@ -339,6 +339,75 @@ class WorkspaceTests(unittest.TestCase):
             self.assertFalse(chk_mode["clean"])
             self.assertIn("run.sh", chk_mode["changed_files"])
 
+    def test_diff_ignores_user_color_and_prefix_config_and_rejects_git_subdir(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / "repo"
+            repo.mkdir()
+            _init_repo(repo)
+            _git(repo, "config", "color.ui", "always")
+            _git(repo, "config", "color.diff", "always")
+            _git(repo, "config", "diff.mnemonicPrefix", "true")
+            _git(repo, "config", "diff.noprefix", "true")
+
+            (repo / "app.py").write_text("print('v2')\n", encoding="utf-8")
+            (repo / "package-lock.json").write_text('{"v":2}\n', encoding="utf-8")
+            out_patch = root / "cfg.patch"
+            meta = workspace.generate_diff_patch(repo, out_patch, diff_spec="HEAD")
+            text = out_patch.read_text(encoding="utf-8")
+            self.assertEqual(meta["files_filtered"], 1)
+            self.assertIn("# [omitted: lockfile] package-lock.json", text)
+            self.assertIn("diff --git a/app.py b/app.py", text)
+            self.assertNotIn("\x1b[", text)
+
+            sub = repo / "sub"
+            sub.mkdir()
+            with self.assertRaises(ValueError):
+                workspace.generate_diff_patch(sub, root / "sub.patch", diff_spec="HEAD")
+            sub_base = workspace.capture_baseline(sub)
+            self.assertIn("subdirectory of Git repository", sub_base["capture_error"])
+
+    def test_baseline_prunes_ignored_subdirs_under_unignored_parent_and_fails_on_unreadable_dir(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            _init_repo(repo)
+            (repo / ".gitignore").write_text("node_modules/\n", encoding="utf-8")
+            _git(repo, "add", ".gitignore")
+            _git(repo, "commit", "-m", "ignore")
+
+            web = repo / "web"
+            (web / "node_modules" / "pkg").mkdir(parents=True)
+            before = workspace.capture_baseline(repo)
+            self.assertEqual(before["capture_error"], "")
+            (web / "node_modules" / "pkg" / "nested_cache").mkdir()
+            self.assertTrue(workspace.verify_baseline(repo, before)["clean"])
+
+            (repo / "dist" / ".git").mkdir()
+            nested_dirty = workspace.verify_baseline(repo, before)
+            self.assertFalse(nested_dirty["clean"])
+            self.assertIn("dist/.git", nested_dirty["changed_files"])
+            (repo / "dist" / ".git").rmdir()
+            self.assertTrue(workspace.verify_baseline(repo, before)["clean"])
+
+            empty_pkg = repo / "empty_pkg"
+            empty_pkg.mkdir()
+            before_nested = workspace.capture_baseline(repo)
+            _git(empty_pkg, "init", "-b", "main")
+            nested_repo_dirty = workspace.verify_baseline(repo, before_nested)
+            self.assertFalse(nested_repo_dirty["clean"])
+            self.assertTrue(any(p.startswith("empty_pkg/.git") for p in nested_repo_dirty["changed_files"]))
+
+            if os.geteuid() != 0:
+                locked = repo / "locked_dir"
+                locked.mkdir()
+                locked.chmod(0o000)
+                try:
+                    failed = workspace.capture_baseline(repo)
+                    self.assertTrue(failed["capture_error"])
+                finally:
+                    locked.chmod(0o755)
+
 
 if __name__ == "__main__":
     unittest.main()

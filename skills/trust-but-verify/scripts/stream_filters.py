@@ -8,32 +8,36 @@ from typing import Any
 import progress
 
 
-def _parse_json_line(raw_line: str) -> Any:
+def _parse_json_line(raw_line: str) -> dict[str, Any] | None:
     line = raw_line.strip()
     if not line:
         return None
     try:
-        return json.loads(line)
-    except ValueError:
+        obj = json.loads(line)
+    except (ValueError, RecursionError):
         return None
+    return obj if isinstance(obj, dict) else None
 
 
-def _dumps_compact(obj: Any) -> str:
-    return json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+def _dumps_compact(obj: Any) -> str | None:
+    try:
+        return json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+    except RecursionError:
+        return None
 
 
 def strip_kimi_line(raw_line: str) -> str | None:
     obj = _parse_json_line(raw_line)
     if obj is None:
         return None
-    if isinstance(obj, dict) and obj.get("role") == "tool":
+    if obj.get("role") == "tool":
         obj["content"] = "[stripped]"
     return _dumps_compact(obj)
 
 
 def strip_claude_line(raw_line: str) -> str | None:
     obj = _parse_json_line(raw_line)
-    if not isinstance(obj, dict) or obj.get("type") not in ("system", "assistant", "result"):
+    if obj is None or obj.get("type") not in ("system", "assistant", "result"):
         return None
     if obj["type"] == "assistant":
         msg = obj.get("message") if isinstance(obj.get("message"), dict) else {}
@@ -60,7 +64,7 @@ def strip_claude_line(raw_line: str) -> str | None:
 
 def strip_opencode_line(raw_line: str) -> str | None:
     obj = _parse_json_line(raw_line)
-    if not isinstance(obj, dict) or obj.get("type") not in ("text", "step_finish", "error", "tool_use"):
+    if obj is None or obj.get("type") not in ("text", "step_finish", "error", "tool_use"):
         return None
     if obj["type"] == "step_finish":
         progress.notify("step")

@@ -68,7 +68,7 @@ def parse_grok_output(exit_code: int, timed_out: bool, raw_stdout: str) -> dict[
     # Only top-level final text belongs in a report.
     try:
         raw = json.loads(raw_stdout)
-    except ValueError:
+    except (ValueError, RecursionError):
         raw = None
     issue = None
     if not isinstance(raw, dict):
@@ -78,8 +78,8 @@ def parse_grok_output(exit_code: int, timed_out: bool, raw_stdout: str) -> dict[
             issue = "invalid_json"
     data = raw if isinstance(raw, dict) else {}
     report = next((s.strip() for s in (data.get("result"), data.get("text")) if isinstance(s, str) and s.strip()), "")
-    reason = data.get("stopReason", "")
-    subtype = data.get("subtype", "success")
+    reason = "" if data.get("stopReason") is None else data.get("stopReason")
+    subtype = "success" if data.get("subtype") is None else data.get("subtype")
     turns = data.get("num_turns")
     error = data.get("error")
     anomalies: list[str] = []

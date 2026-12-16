@@ -100,7 +100,7 @@
   <text x="1004" y="200" class="g-item">Records exact Execution mode:</text>
   <text x="1004" y="216" class="g-item">cross-agent or local-*</text>
   <circle cx="994" cy="242" r="2.6" fill="#059669"/>
-  <text x="1004" y="246" class="g-item">5-tier source chain for model &amp;</text>
+  <text x="1004" y="246" class="g-item">Verified source chain for model &amp;</text>
   <text x="1004" y="262" class="g-item">effort; zero hardcoded guesses</text>
   <circle cx="994" cy="288" r="2.6" fill="#059669"/>
   <text x="1004" y="292" class="g-item">Parses CLI version, duration,</text>
@@ -112,5 +112,5 @@
   <text x="1010" y="394" class="g-foot">Every report stays fully auditable</text>
   <rect x="36" y="446" width="1208" height="44" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2" stroke-dasharray="5 4"/>
   <circle cx="58" cy="468" r="3.8" fill="none" stroke="#10b981" stroke-width="1.6"/>
-  <text x="72" y="472.5" class="bar-text">Both Local Mode (prepare + verify) and Multi-Agent Mode (prepare + run) enforce all four guardrails fail-closed</text>
+  <text x="72" y="472.5" class="bar-text">Both Local Mode (prepare + verify) and Multi-Agent Mode (prepare + run) apply all four guardrails, halting or flagging gaps</text>
 </svg>

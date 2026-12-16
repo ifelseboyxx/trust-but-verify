@@ -2,7 +2,7 @@
 
 ## Trust Boundaries
 
-`trust-but-verify` is a local review skill that runs directly in single-agent Local mode or spawns external agent CLIs in Multi-agent mode. Understand the exact boundaries before using it:
+`trust-but-verify` is a local review skill that runs directly in single-agent Local mode or spawns external Reviewer CLIs in Multi-agent mode. Understand the exact boundaries before using it:
 
 1. **External Reviewer CLIs invoked**:
    - Official adapters: `codex`, `claude`, `opencode`, `agy`, `grok`, `kimi`.
@@ -14,7 +14,7 @@
    - Before and after every review (`prepare` + `run` in Multi-agent mode, or `prepare` + `verify` in Local mode), `audit_runner.py` hashes Git `HEAD`, `git status --porcelain -uall`, staged and unstaged diffs, `git show-ref` (all branches and tags), direct disk bytes and mode bits of every tracked and untracked file (catching `skip-worktree`, `assume-unchanged`, and `core.fileMode=false` edits), and non-ignored empty directories. Outside Git repos, it hashes all covered files, permission modes, symlinks, and empty directories.
    - Any mutation or baseline capture failure fails closed with exit code `3` and halts Host-grounding immediately.
 3. **What the Zero-write baseline does NOT prove**:
-   - It compares start and end repository snapshots over covered files; it does **not** detect transient mid-run writes that were fully reverted before exit, nor does it cover `.gitignore`d directories in Git repos, non-Git cache exclusions (`.git`, `node_modules`, `.venv`, `venv`, `.pytest_cache`, and `.DS_Store`), `.git/` internals outside refs (such as hooks or config), external symlink targets, files outside `<repo_root>`, or outbound network calls made by a Reviewer CLI itself.
+   - It compares start and end repository snapshots over covered files; it does **not** detect transient mid-run writes that were fully reverted before exit, nor does it cover `.gitignore`d untracked files and directories in Git repos, non-Git cache exclusions (`.git`, `node_modules`, `.venv`, `venv`, `.pytest_cache`, and `.DS_Store`), `.git/` internals outside refs (such as hooks or config), external symlink targets, files outside `<repo_root>`, or outbound network calls made by a Reviewer CLI itself.
    - CI tests the runner and mock adapters, not live third-party CLIs on your machine.
 4. **Workspace isolation**:
    - Temporary files (`diff.patch`, Briefs, `jobs.json`, stream logs, cancellation FIFOs and results checkpoints) live strictly outside `<repo_root>` under `$TMPDIR/trust-but-verify-*` with an ownership marker (`.trust-but-verify-owner.json`). `cleanup` refuses paths outside `$TMPDIR`, symlinks, nested directories, or unmarked folders.

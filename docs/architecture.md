@@ -20,7 +20,7 @@ Codex can only assess the supplied evidence in this mode. The Host reports any c
 1. **Layer 1: Skill Control Plane (`SKILL.md` + 6 `references/*.md`, run by the Host agent)**
    The Host agent owns semantic judgment. It infers review scope, picks Local vs Multi-Agent mode, routes across 16 Lenses, reads locally installed upstream skills live, and writes scoped Briefs. After execution, it verifies claims against local source and writes the final report in your **Output language**.
 2. **Layer 2: Deterministic Python Runner (`scripts/*.py`, pure Python 3.9+ stdlib)**
-   Each runner module stays within 500 lines. `probe` checks CLI capabilities and resolves names to candidate models. `prepare` captures a SHA-256 baseline and optionally generates a patch. `run` dispatches isolated Batches in parallel, parses bounded output and verifies the baseline. `cancel` stops a selected Batch. `verify` checks the baseline after local reviews. `cleanup` removes owner-marked temporary directories.
+   Each runner module stays within 500 lines. `probe` checks CLI capabilities and resolves names to candidate models. `prepare` captures a SHA-256 baseline and optionally generates a patch. `run` dispatches isolated Batches in parallel, parses bounded output and verifies the baseline. `status` reports live startup confirmation and progress snapshots. `cancel` stops a selected Batch. `verify` checks the baseline after local reviews. `cleanup` removes owner-marked temporary directories.
 3. **Layer 3: Review Execution Plane (Local Mode or 7 External Reviewer CLIs)**
    When a nested sandbox blocks Codex shell commands, the runner generates up to 96 KiB of numbered excerpts from patch hunks and `targets`, using symbol matches to find possible definitions, callers and tests. The Host checks matches and adds relevant Git or PR evidence.
 
@@ -45,7 +45,7 @@ Before and after every review (`prepare` + `run` in Multi-Agent Mode, or `prepar
 
 Any post-run hash change or baseline capture failure halts immediately with exit code `3` (`DIRTY`) and stops before reporting.
 
-**Explicit boundary**: The SHA-256 baseline excludes `.gitignore`d directories in Git repos, non-Git cache exclusions (`.git`, `node_modules`, `.venv`, `venv`, `.pytest_cache`, and `.DS_Store`), `.git/` internals outside refs (hooks, local config), external symlink targets, files outside `<repo_root>`, and outbound network calls made by a Reviewer CLI. Experimental `mcode` checks writes post-run only and cannot block writes upfront. See [SECURITY.md](../SECURITY.md).
+**Explicit boundary**: The SHA-256 baseline excludes `.gitignore`d untracked files and directories in Git repos, non-Git cache exclusions (`.git`, `node_modules`, `.venv`, `venv`, `.pytest_cache`, and `.DS_Store`), `.git/` internals outside refs (hooks, local config), external symlink targets, files outside `<repo_root>`, and outbound network calls made by a Reviewer CLI. Experimental `mcode` checks writes post-run only and cannot block writes upfront. See [SECURITY.md](../SECURITY.md).
 
 ### 02. Perspective Isolation (`Cold review` & Consensus)
 
@@ -68,11 +68,11 @@ Every report opens with `Execution mode` (`cross-agent`, `local-subagent`, or `l
 
 For Cold reviews, a Batch in `results` earns `success` when every assigned section passes structural checks. A normal exit with incomplete delivery yields `incomplete`. Per-Lens `lens_coverage` distinguishes `complete`, `partial` (explicit evidence gaps), `missing` and `malformed`. Only absent sections appear in `missing_lenses`. Top-level `coverage` summarizes structural completion per Lens. The Host checks each assignment against the Lens exit criteria, marks missing evidence `Uncovered` and recalculates completed Reviewers and distinct known models. Supported findings from partial work remain eligible for verification. Follow-ups use direct verdicts.
 
-OpenCode allows 24 steps. For a Cold review ending with missing or malformed sections, the runner can resume the session once without tools for up to 420 additional seconds, preserving previous findings. A timeout with usable text retains `timeout_partial`. Grok reports empty or truncated timeout output separately from invalid JSON.
+OpenCode allows 24 steps. When a review ends with an empty timeout, an empty normal exit or reasoning-exhausted cutoff after completed steps, or missing or malformed Cold-review sections, the runner resumes the session once without tools for up to 420 additional seconds while preserving first-round findings. When the model declares a lower variant, salvage steps `--variant` down on `xhigh` or `max` runs and strictly below the round-1 tier after a reasoning-exhausted cutoff (selecting a declared `low`, `none`, or `medium` variant if round-1 omitted `--variant`) to cut wrap-up reasoning overhead. Models without a matching lower variant keep the round-1 setting. A timeout with usable text retains `timeout_partial`. Grok reports empty or truncated timeout output separately from invalid JSON.
 
 For background reviews, the Host checks CLI launches with `status --work-dir <dir> --wait 10` and reports each model, effort and Lens assignment. It waits for changes with `status --work-dir <dir> --since <revision> --wait 60`. Actionable failures such as quota exhaustion take priority while other Batches continue. Progress snapshots omit report bodies. Use final results after baseline verification.
 
-Use `cancel --work-dir <dir> --only <id>` to stop one Batch. Append `--only <id>` or `--only <id1>,<id2>` to the original `run` command to rerun selected Batches in parallel. Keep the retained workspace, full job list and output path. Only `timeout_sec` may change. The runner rechecks the baseline, preserves the other Batches and records earlier attempts. With `--out`, each completion atomically updates the file. Wait for `baseline.clean` to be true before using it.
+Use `cancel --work-dir <dir> --only <id>` to stop one Batch. Append `--only <id>` or `--only <id1>,<id2>` to the original `run` command to rerun selected Batches in parallel. Keep the retained workspace, full Batch list and output path. Only `timeout_sec` may change. The runner rechecks the baseline, preserves the other Batches and records earlier attempts. With `--out`, each completion atomically updates the file. Wait for `baseline.clean` to be true before using it.
 
 ## Repository Layout & Progressive Disclosure
 
@@ -93,7 +93,7 @@ trust-but-verify/
 │   │   ├── lenses-audit.md       # Engineering Governance & Retro (3 lenses)
 │   │   └── lenses-product.md     # Product Experience (2 lenses: ux-friction, motion)
 │   └── scripts/                  # Pure Python 3.9+ stdlib runner (each module <= 500 lines)
-│       ├── audit_runner.py       # CLI entrypoint: probe / prepare / run / cancel / verify / cleanup
+│       ├── audit_runner.py       # CLI entrypoint: probe / prepare / run / status / cancel / verify / cleanup
 │       ├── safe_io.py            # dir_fd-anchored atomic file I/O and repo-boundary path guards
 │       ├── session_store.py      # Repo-outside workdirs, strict baseline binding & race-free cleanup
 │       ├── baseline_gate.py      # SHA-256 Git/non-Git workspace snapshots (tracked, untracked, empty dirs)
@@ -124,7 +124,7 @@ trust-but-verify/
 
 ## Supported Hosts
 
-| Host agent | v0.1 Support tier | Install & invocation | Notes |
+| Host agent | Support tier | Install & invocation | Notes |
 | :--- | :--- | :--- | :--- |
 | **Claude Code** | Committed & tested | `npx skills add` (`/trust-but-verify`) or native plugin (`/trust-but-verify:trust-but-verify`) | Defaults to Local Mode. For external review, prefers `codex` when installed |
 | **Codex** | Committed & tested | `npx skills add` (`$trust-but-verify`) | Defaults to Local Mode. For external review, prefers `claude`, then `agy` |
@@ -149,7 +149,7 @@ A named `probe` reports each Reviewer as `resolved`, `ambiguous` or `not_found` 
 
 `lens_budget` sets a ceiling per Batch (1–8). The effective budget is the lower of this value and the model cap (four normally, two for slow models). `probe` reports the effective budget for the default model. It also gives the single-Lens `recommended_timeout_sec`. The runner defaults to 900 seconds, 1500 for Grok, OpenCode or at least three Lenses, and 1800 for slow reviewers. Each executed Batch reports `timeout_sec` and `timeout_source`. Set `timeout_sec` per Batch or Reviewer to override this (1–7200 seconds).
 
-If a nested sandbox blocks shell commands, you can explicitly allow Codex to run shell commands without its own write protection. Set `reviewers.codex.allow_nested_sandbox_fallback` to `true` in your config or `allow_nested_sandbox_fallback` to `true` for one job. If the outer sandbox permits writes, the SHA-256 check can detect changes only after the run.
+If a nested sandbox blocks shell commands, you can explicitly allow Codex to run shell commands without its own write protection. Set `reviewers.codex.allow_nested_sandbox_fallback` to `true` in your config or `allow_nested_sandbox_fallback` to `true` for one Batch. If the outer sandbox permits writes, the SHA-256 check can detect changes only after the run.
 
 Everything works with zero configuration. To customize personal Multi-Agent review defaults (such as keeping interactive Codex on `medium` while running reviews on `high`, defining short model aliases, or capping slow router models to 2 Lenses), create `~/.config/trust-but-verify/config.json`. Keep API keys out of this file:
 

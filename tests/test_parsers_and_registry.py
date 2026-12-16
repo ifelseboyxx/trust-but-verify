@@ -454,6 +454,43 @@ No findings
         self.assertEqual(g_ok["status"], "success")
         self.assertEqual(g_ok["steps"], 3)
 
+    def test_opencode_stream_errors_unwrapped_and_prioritized_above_tool_denials(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            oc_stream = Path(tmp) / "oc-err.jsonl"
+            lines = [
+                json.dumps({"type": "tool_use", "sessionID": "oc-e", "tool": "read", "error": f"denied #{i}"})
+                for i in range(6)
+            ]
+            lines.append(
+                json.dumps(
+                    {
+                        "type": "error",
+                        "sessionID": "oc-e",
+                        "error": {
+                            "name": "UnknownError",
+                            "data": {
+                                "message": json.dumps(
+                                    {
+                                        "message": (
+                                            "Trae CN: an empty reply — cut at its length, "
+                                            "the whole output spent on reasoning (limit was 16000 tokens)"
+                                        )
+                                    }
+                                )
+                            },
+                        },
+                    }
+                )
+            )
+            oc_stream.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            parsed = parsers.parse_opencode_stream(1, False, oc_stream)
+            self.assertEqual(parsed["status"], "failed")
+            self.assertTrue(parsed["stream_error"])
+            self.assertEqual(len(parsed["anomalies"]), 5)
+            self.assertTrue(parsed["anomalies"][0].startswith("UnknownError: Trae CN:"))
+            self.assertIn("16000 tokens", parsed["anomalies"][0])
+            self.assertEqual(len(parsed["stream_errors"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
