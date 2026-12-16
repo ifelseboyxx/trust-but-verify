@@ -8,7 +8,7 @@
 
 ## Pre-Release Manual Smoke Checklist
 
-CI verifies the Python 3.9–3.14 test matrix, Ruff lint and format checks, skill structure, bilingual README and SVG asset parity, and `claude plugin validate .`. Before tagging a release, manually verify on a clean environment:
+CI verifies the Python 3.9–3.14 test matrix, Ruff lint and format checks, skill structure, bilingual docs and SVG asset parity, and `claude plugin validate .`. Before tagging a release, manually verify on a clean environment:
 
 1. **Install channels**:
    - `npx skills add ifelseboyxx/trust-but-verify -g -a claude-code -a codex`
@@ -27,6 +27,8 @@ CI verifies the Python 3.9–3.14 test matrix, Ruff lint and format checks, skil
 2. Run local checks:
    ```bash
    PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v
+   uvx ruff@0.17.7 check skills scripts tests
+   uvx ruff@0.17.7 format --check skills scripts tests
    python3 scripts/release_tool.py verify-tag vX.Y.Z
    ```
 3. Merge the release PR into `main` and wait for CI to pass.

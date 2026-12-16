@@ -80,6 +80,14 @@ def _git_cmd_stdin(repo_root: Path, stdin_bytes: bytes | None, *args: str) -> su
         "core.fsmonitor=false",
         "-c",
         "core.untrackedCache=false",
+        "-c",
+        "color.ui=false",
+        "-c",
+        "color.diff=false",
+        "-c",
+        "diff.noprefix=false",
+        "-c",
+        "diff.mnemonicPrefix=false",
         *args,
     ]
     return subprocess.run(
@@ -117,6 +125,14 @@ def _validate_diff_spec(repo_root: Path, diff_spec: str) -> None:
 def is_git_repo(repo_root: Path) -> bool:
     proc = _git_cmd(repo_root, "rev-parse", "--is-inside-work-tree")
     return proc.returncode == 0 and proc.stdout.strip() == b"true"
+
+
+def git_toplevel(repo_root: Path) -> Path | None:
+    proc = _git_cmd(repo_root, "rev-parse", "--show-toplevel")
+    if proc.returncode != 0:
+        return None
+    raw = os.fsdecode(proc.stdout.strip())
+    return Path(raw).resolve() if raw else None
 
 
 def has_head_commit(repo_root: Path) -> bool:
@@ -282,6 +298,12 @@ def generate_diff_patch(
             "untracked_count": 0,
             "bytes": 0,
         }
+    toplevel = git_toplevel(repo_root)
+    if toplevel is not None and toplevel != repo_root.resolve():
+        raise ValueError(
+            f"--repo must point to the Git repository root ({toplevel}), not a subdirectory; "
+            "use --paths to narrow scope"
+        )
 
     is_working_tree = diff_spec == "HEAD"
     unborn_head = is_working_tree and not has_head_commit(repo_root)

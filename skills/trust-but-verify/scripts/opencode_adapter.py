@@ -17,6 +17,23 @@ import session_store
 import stream_filters
 
 OPENCODE_SALVAGE_TIMEOUT_SEC = 420
+OPENCODE_SALVAGE_STEP_DOWN_EFFORTS: frozenset[str] = frozenset({"xhigh", "max"})
+OPENCODE_SALVAGE_EFFORT_ORDER: tuple[str, ...] = ("high", "medium", "low", "none")
+OPENCODE_REASONING_SALVAGE_ORDER: tuple[str, ...] = ("medium", "low", "none", "high", "xhigh")
+OPENCODE_EFFORT_TIERS: tuple[str, ...] = ("max", "xhigh", "high", "medium", "low", "none")
+REASONING_EXHAUSTED_RE = re.compile(
+    r"(?:spent on reasoning"
+    r"|reasoning[^\n]{0,80}(?:max[_ ]?tokens|output limit|length limit|token limit|exhausted|truncat|cut at its length)"
+    r"|(?:cut at its length|max[_ ]?tokens|output limit|empty reply)[^\n]{0,80}reasoning)",
+    re.IGNORECASE,
+)
+NON_RECOVERABLE_ERROR_RE = re.compile(
+    r"(?:quota|rate[ _-]?limit|too many requests|insufficient[_ ]?(?:quota|balance|credit)"
+    r"|(?:(?:http(?:/[0-9.]+)?|status(?:[_ ]?code)?|error(?:[_ ]?code)?|code)[\s:=/-]{0,6}\b(?:401|402|403|429|2056)\b"
+    r"|\((?:401|402|403|429|2056)\))|unauthorized|forbidden|invalid[_ ]api[_ ]key|authentication"
+    r"|model\s*not\s*found|context[_ ]length|prompt[^\n]{0,40}too long|maximum context)",
+    re.IGNORECASE,
+)
 OPENCODE_BASE_CFG: dict[str, Any] = {
     "agent": {"plan": {"steps": 24}},
     "permission": {
@@ -219,7 +236,7 @@ def run_opencode(
         parsed["retry"] = retry
     needs_salvage = _recovery_reason(req, parsed, rc)
     if needs_salvage:
-        _salvage_opencode(
+        salvage_note = _salvage_opencode(
             req,
             binary,
             resolved_model,
@@ -229,7 +246,10 @@ def run_opencode(
             provider_patch,
             local_cfg=oc_local_cfg,
             trigger=needs_salvage,
+            variants=variants,
         )
+        if salvage_note:
+            notes.append(salvage_note)
 
     pexec.append_stderr_anomaly(parsed, stderr)
     parsed["version"] = pexec.get_cli_version(binary)
@@ -246,14 +266,31 @@ def _unfinished(report: str, lenses: list[str]) -> list[str]:
     return [lens for lens, state in coverage.items() if state in ("missing", "malformed")]
 
 
+def _is_reasoning_exhausted(parsed: dict[str, Any]) -> bool:
+    errors = parsed.get("stream_errors") or ()
+    if not errors:
+        return False
+    combined = parsers.strip_ansi("\n".join(str(err) for err in errors))
+    return bool(REASONING_EXHAUSTED_RE.search(combined) and not NON_RECOVERABLE_ERROR_RE.search(combined))
+
+
 def _recovery_reason(req: Any, parsed: dict[str, Any], rc: int) -> str:
     if not parsed.get("session_id"):
         return ""
     status = parsed["status"]
     if status == "timeout":
         return "timeout"
-    if status != "timeout_partial" and (rc or not parsed["steps"] or parsed.get("stream_error")):
-        return ""
+    if status != "timeout_partial":
+        if not parsed["steps"]:
+            return ""
+        if rc or parsed.get("stream_error"):
+            if not _is_reasoning_exhausted(parsed):
+                return ""
+            if not parsed["report"]:
+                return "reasoning_exhausted"
+            if req.resume_session or req.previous_digest or not _unfinished(parsed["report"], req.lenses):
+                return ""
+            return "reasoning_exhausted"
     if not parsed["report"]:
         return "empty_exit"
     if req.resume_session or req.previous_digest or not _unfinished(parsed["report"], req.lenses):
@@ -261,6 +298,27 @@ def _recovery_reason(req: Any, parsed: dict[str, Any], rc: int) -> str:
     if status == "timeout_partial":
         return "timeout_partial"
     return "step_limit" if parsed["steps"] >= OPENCODE_BASE_CFG["agent"]["plan"]["steps"] else "incomplete"
+
+
+def _salvage_effort(effort: str, variants: list[str] | tuple[str, ...], *, trigger: str = "") -> str:
+    lower_map = {opt.lower(): opt for opt in variants if isinstance(opt, str) and opt.strip()}
+    if not lower_map:
+        return effort
+    cur = effort.lower()
+    if trigger == "reasoning_exhausted":
+        if not cur or cur not in OPENCODE_EFFORT_TIERS:
+            candidates: tuple[str, ...] = ("low", "none", "medium")
+        else:
+            below = set(OPENCODE_EFFORT_TIERS[OPENCODE_EFFORT_TIERS.index(cur) + 1 :])
+            candidates = tuple(tier for tier in OPENCODE_REASONING_SALVAGE_ORDER if tier in below)
+    elif cur in OPENCODE_SALVAGE_STEP_DOWN_EFFORTS:
+        candidates = OPENCODE_SALVAGE_EFFORT_ORDER
+    else:
+        return effort
+    for candidate in candidates:
+        if candidate in lower_map:
+            return lower_map[candidate]
+    return effort
 
 
 def _salvage_opencode(
@@ -274,10 +332,12 @@ def _salvage_opencode(
     *,
     local_cfg: dict[str, Any],
     trigger: str,
-) -> None:
+    variants: list[str] | tuple[str, ...] = (),
+) -> str:
     salvage_path = req.work_dir / f"opencode-salvage-{req.job_id}.jsonl"
     salvage_cfg = build_opencode_config_json(provider_patch=provider_patch, salvage=True, local_cfg=local_cfg)
     salvage_env = pexec.build_child_env({"OPENCODE_CONFIG_CONTENT": salvage_cfg}, target_cli="opencode")
+    salvage_effort = _salvage_effort(effort, variants, trigger=trigger)
     cmd = [
         binary,
         "run",
@@ -295,10 +355,12 @@ def _salvage_opencode(
     ]
     if model_flag:
         cmd += ["-m", model_flag]
-    if effort:
-        cmd += ["--variant", effort]
+    if salvage_effort:
+        cmd += ["--variant", salvage_effort]
     requested = _unfinished(parsed["report"], req.lenses)
     prompt = "Use only the evidence already gathered. All tools are disabled. Follow the Brief's output language. "
+    if trigger == "reasoning_exhausted":
+        prompt += "Keep reasoning brief so the final report fits within the output limit. "
     if req.resume_session or req.previous_digest:
         prompt += "Answer the Follow-up directly with evidence or explain why it is Inconclusive."
     else:
@@ -337,6 +399,8 @@ def _salvage_opencode(
         "exit_code": s_rc,
         "anomalies": s_anomalies,
     }
+    if salvage_effort:
+        parsed["salvage"]["effort"] = salvage_effort
     parsed["steps"] += salvaged["steps"]
     parsed["tool_calls"] += salvaged["tool_calls"]
     parsed["usage"] = {
@@ -344,6 +408,10 @@ def _salvage_opencode(
         **{key: round(value + salvaged["usage"][key], 6) for key, value in parsed["usage"].items()},
     }
     _merge_salvage(req, parsed, salvaged, requested)
+    if salvage_effort and salvage_effort != effort:
+        prior = effort or "CLI default"
+        return f"salvage effort stepped down ({prior}->{salvage_effort})"
+    return ""
 
 
 def _merge_salvage(req: Any, parsed: dict[str, Any], salvaged: dict[str, Any], requested: list[str]) -> None:

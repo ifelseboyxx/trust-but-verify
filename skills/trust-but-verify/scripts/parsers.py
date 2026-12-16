@@ -16,6 +16,7 @@ CODEX_SANDBOX_INIT_RE = re.compile(
 )
 SESSION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$")
 MAX_STREAM_PARSE_BYTES = 16 * 1024 * 1024
+MAX_OPENCODE_ANOMALIES = 5
 
 
 def strip_ansi(text: str) -> str:
@@ -98,7 +99,7 @@ def extract_json_object(text: str) -> dict[str, Any]:
         parsed = json.loads(cleaned)
         if isinstance(parsed, dict):
             return parsed
-    except ValueError:
+    except (ValueError, RecursionError):
         pass
     decoder = json.JSONDecoder()
     last_obj: dict[str, Any] = {}
@@ -110,7 +111,7 @@ def extract_json_object(text: str) -> dict[str, Any]:
             break
         try:
             obj, end = decoder.raw_decode(cleaned, idx)
-        except ValueError:
+        except (ValueError, RecursionError):
             pos = idx + 1
             continue
         if isinstance(obj, dict):
@@ -179,7 +180,7 @@ def parse_claude_stream(exit_code: int, timed_out: bool, stream_path: Path) -> d
                 continue
             try:
                 ev = json.loads(line)
-            except ValueError:
+            except (ValueError, RecursionError):
                 continue
             if not isinstance(ev, dict):
                 continue
@@ -263,7 +264,7 @@ def parse_kimi_stream(exit_code: int, timed_out: bool, stream_path: Path) -> dic
                 continue
             try:
                 ev = json.loads(line)
-            except ValueError:
+            except (ValueError, RecursionError):
                 continue
             if not isinstance(ev, dict):
                 continue
@@ -328,8 +329,12 @@ def parse_agy_output(exit_code: int, timed_out: bool, raw_json: str) -> dict[str
     if data.get("error"):
         anomalies.append(f"agy error: {str(data['error'])[:200]}")
 
-    if timed_out:
+    is_timeout = timed_out or exit_code == 124 or api_status.lower() in ("timeout", "timed_out")
+    if is_timeout:
         status = "timeout_partial" if report and not denied else "timeout"
+        if not anomalies:
+            suffix = " (preserved partial response)" if status == "timeout_partial" else " (no response)"
+            anomalies.append("agy timed out" + suffix)
     elif exit_code == 0 and api_status == "SUCCESS" and report and not denied:
         status = "success"
     else:
@@ -362,7 +367,7 @@ def parse_mcode_output(
     resolved_model = f"{provider_id}/{model_id}".strip("/") if (provider_id or model_id) else ""
 
     anomalies: list[str] = []
-    if timed_out:
+    if timed_out or exit_code == 124 or api_status.lower() in ("timeout", "timed_out"):
         status = "timeout_partial" if report else "timeout"
         suffix = " (preserved partial report)" if report else " (no -o report)"
         anomalies.append("mcode timed out" + suffix)
@@ -383,13 +388,40 @@ def parse_mcode_output(
     }
 
 
+def _first_str(*values: Any) -> str:
+    return next((v.strip() for v in values if isinstance(v, str) and v.strip()), "")
+
+
+def _format_opencode_error(ev: dict[str, Any]) -> str:
+    raw = ev.get("error")
+    if isinstance(raw, dict):
+        name = _first_str(raw.get("name"))
+        data = raw.get("data")
+        msg = _first_str(data.get("message") if isinstance(data, dict) else None, raw.get("message"))
+        if msg.startswith("{"):
+            try:
+                inner = json.loads(msg)
+            except (ValueError, RecursionError):
+                inner = None
+            if isinstance(inner, dict):
+                nested = inner.get("error")
+                nested_msg = nested.get("message") if isinstance(nested, dict) else None
+                msg = _first_str(inner.get("message"), nested_msg) or msg
+        if msg:
+            return f"{name}: {msg}" if name else msg
+        if name:
+            return name
+    return str(raw or ev)
+
+
 def parse_opencode_stream(exit_code: int, timed_out: bool, stream_path: Path) -> dict[str, Any]:
     session_id = ""
     stream_error = False
     steps = 0
     tool_calls = 0
     text_parts: list[str] = []
-    errors: list[str] = []
+    tool_errors: list[str] = []
+    stream_errors: list[str] = []
     tokens_in = 0
     tokens_out = 0
     tokens_reasoning = 0
@@ -402,7 +434,7 @@ def parse_opencode_stream(exit_code: int, timed_out: bool, stream_path: Path) ->
                 continue
             try:
                 ev = json.loads(line)
-            except ValueError:
+            except (ValueError, RecursionError):
                 continue
             if not isinstance(ev, dict):
                 continue
@@ -426,20 +458,20 @@ def parse_opencode_stream(exit_code: int, timed_out: bool, stream_path: Path) ->
                 tool_calls += 1
                 err = ev.get("error")
                 if err:
-                    errors.append(f"tool {ev.get('tool')}: {str(err)[:160]}")
+                    tool_errors.append(f"tool {ev.get('tool')}: {str(err)[:160]}")
             elif ev_type == "error":
                 stream_error = True
-                errors.append(str(ev.get("error") or ev)[:200])
+                stream_errors.append(_format_opencode_error(ev)[:4096])
 
     report = "\n\n".join(text_parts).strip()
     if timed_out or exit_code == 124:
         status = "timeout_partial" if report else "timeout"
-    elif exit_code == 0 and steps > 0 and report:
+    elif exit_code == 0 and steps > 0 and report and not stream_error:
         status = "success"
     else:
         status = "failed"
 
-    anomalies = list(errors[:5])
+    anomalies = ([err[:260] for err in stream_errors] + tool_errors)[:MAX_OPENCODE_ANOMALIES]
     if status == "timeout_partial":
         anomalies.append("opencode timed out (preserved partial text events)")
     elif status == "timeout":
@@ -452,6 +484,7 @@ def parse_opencode_stream(exit_code: int, timed_out: bool, stream_path: Path) ->
         "session_id": session_id,
         "steps": steps,
         "stream_error": stream_error,
+        "stream_errors": stream_errors,
         "tool_calls": tool_calls,
         "usage": {
             "input_tokens": tokens_in,

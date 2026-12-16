@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills/trust-but-verify/scripts"))
 import adapters
 import opencode_adapter
@@ -119,3 +120,240 @@ class DeliveryTests(unittest.TestCase):
             ("\n---\nUncovered: caller", "partial"),
         ]:
             self.assertEqual(parsers.lens_coverage(GOOD + suffix, ["security"])["security"], expected)
+
+    def test_opencode_salvage_steps_down_xhigh_and_max_effort(self):
+        cases = [
+            ("xhigh", ["low", "high", "xhigh", "max"], "xhigh", "high", "salvage effort stepped down (xhigh->high)"),
+            ("max", ["none", "low", "high", "max"], "max", "high", "salvage effort stepped down (max->high)"),
+            ("xhigh", ["low", "medium", "xhigh"], "xhigh", "medium", "salvage effort stepped down (xhigh->medium)"),
+            ("xhigh", ["low", "xhigh"], "xhigh", "low", "salvage effort stepped down (xhigh->low)"),
+            ("max", ["none", "max"], "max", "none", "salvage effort stepped down (max->none)"),
+            ("xhigh", ["Low", "High", "XHigh"], "XHigh", "High", "salvage effort stepped down (XHigh->High)"),
+            ("xhigh", ["xhigh", "max"], "xhigh", "xhigh", ""),
+            ("xhigh", [], "xhigh", "xhigh", ""),
+            ("max", [], "max", "max", ""),
+            ("high", ["low", "high", "xhigh"], "high", "high", ""),
+            ("low", ["low", "high", "xhigh"], "low", "low", ""),
+            ("", ["low", "high", "xhigh"], "", "", ""),
+        ]
+
+        def variant_flag(cmd: list[str]) -> str:
+            return cmd[cmd.index("--variant") + 1] if "--variant" in cmd else ""
+
+        for req_effort, variants, exp_r1, exp_salvage, exp_note in cases:
+            with self.subTest(req_effort=req_effort, variants=variants), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                req = adapters.AdapterRequest(
+                    "demo",
+                    "opencode",
+                    root,
+                    root,
+                    model="router/m1",
+                    effort=req_effort,
+                    lenses=["security"],
+                )
+                seen_cmds: list[list[str]] = []
+
+                def stream(cmd, *, out_jsonl, seen=seen_cmds, **kwargs):
+                    seen.append(list(cmd))
+                    resumed = "-s" in cmd
+                    events = [{"type": "step_finish", "sessionID": "s"}] * (1 if resumed else 4)
+                    if resumed:
+                        events.append({"type": "text", "part": {"text": GOOD}})
+                    out_jsonl.write_text("\n".join(map(json.dumps, events)), encoding="utf-8")
+                    return (0, "", False) if resumed else (124, "", True)
+
+                local_cfg = (
+                    {"provider": {"router": {"models": {"m1": {"variants": {v: {} for v in variants}}}}}}
+                    if variants
+                    else {}
+                )
+                with (
+                    patch("registry.resolve_binary", return_value="mock"),
+                    patch("process_exec.get_cli_version", return_value="mock"),
+                    patch("process_exec.run_stream_jsonl", side_effect=stream),
+                ):
+                    result = adapters.run_adapter(
+                        req,
+                        {},
+                        catalog=adapters.models.Catalog(),
+                        local_defaults=("", "", local_cfg),
+                    )
+
+                self.assertEqual(len(seen_cmds), 2)
+                self.assertEqual(variant_flag(seen_cmds[0]), exp_r1)
+                self.assertEqual(variant_flag(seen_cmds[1]), exp_salvage)
+                self.assertEqual(result["effort"], exp_r1 or "CLI default")
+                if exp_salvage:
+                    self.assertEqual(result["salvage"].get("effort"), exp_salvage)
+                else:
+                    self.assertNotIn("effort", result["salvage"])
+                if exp_note:
+                    self.assertIn(exp_note, result["notes"])
+                else:
+                    self.assertFalse(any("salvage effort stepped down" in n for n in result["notes"]))
+
+    def test_opencode_reasoning_exhausted_salvage_steps_down_below_round1(self):
+        reasoning_err = {
+            "type": "error",
+            "sessionID": "s",
+            "error": {
+                "name": "UnknownError",
+                "data": {
+                    "message": json.dumps(
+                        {
+                            "message": (
+                                "Trae CN: an empty reply (the model answered nothing; try again) — "
+                                "cut at its length, the whole output spent on reasoning "
+                                "(the request's limit was 16000 tokens: raise max_tokens in the agent, "
+                                "or ask for less reasoning)"
+                            )
+                        }
+                    )
+                },
+            },
+        }
+        cases = [
+            ("high", ["low", "high", "xhigh", "max"], "high", "low", "salvage effort stepped down (high->low)"),
+            ("xhigh", ["low", "high", "xhigh", "max"], "xhigh", "low", "salvage effort stepped down (xhigh->low)"),
+            ("", ["low", "high", "xhigh", "max"], "", "low", "salvage effort stepped down (CLI default->low)"),
+            (
+                "high",
+                ["low", "medium", "high", "xhigh"],
+                "high",
+                "medium",
+                "salvage effort stepped down (high->medium)",
+            ),
+            ("xhigh", ["high", "xhigh"], "xhigh", "high", "salvage effort stepped down (xhigh->high)"),
+            ("low", ["none", "low", "high"], "low", "none", "salvage effort stepped down (low->none)"),
+            ("high", [], "high", "high", ""),
+        ]
+
+        def variant_flag(cmd: list[str]) -> str:
+            return cmd[cmd.index("--variant") + 1] if "--variant" in cmd else ""
+
+        for req_effort, variants, exp_r1, exp_salvage, exp_note in cases:
+            with self.subTest(req_effort=req_effort, variants=variants), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                req = adapters.AdapterRequest(
+                    "demo",
+                    "opencode",
+                    root,
+                    root,
+                    model="router/m1",
+                    effort=req_effort,
+                    lenses=["security"],
+                )
+                seen_cmds: list[list[str]] = []
+
+                def stream(cmd, *, out_jsonl, seen=seen_cmds, **kwargs):
+                    seen.append(list(cmd))
+                    resumed = "-s" in cmd
+                    if resumed:
+                        events = [
+                            {"type": "step_finish", "sessionID": "s"},
+                            {"type": "text", "part": {"text": GOOD}},
+                        ]
+                        out_jsonl.write_text("\n".join(map(json.dumps, events)), encoding="utf-8")
+                        return 0, "", False
+                    events = [{"type": "step_finish", "sessionID": "s"}] * 6 + [reasoning_err]
+                    out_jsonl.write_text("\n".join(map(json.dumps, events)), encoding="utf-8")
+                    return 1, "", False
+
+                local_cfg = (
+                    {"provider": {"router": {"models": {"m1": {"variants": {v: {} for v in variants}}}}}}
+                    if variants
+                    else {}
+                )
+                with (
+                    patch("registry.resolve_binary", return_value="mock"),
+                    patch("process_exec.get_cli_version", return_value="mock"),
+                    patch("process_exec.run_stream_jsonl", side_effect=stream),
+                ):
+                    result = adapters.run_adapter(
+                        req,
+                        {},
+                        catalog=adapters.models.Catalog(),
+                        local_defaults=("", "", local_cfg),
+                    )
+
+                self.assertEqual(len(seen_cmds), 2)
+                self.assertEqual(result["status"], "success")
+                self.assertEqual(result["salvage"]["trigger"], "reasoning_exhausted")
+                self.assertEqual(variant_flag(seen_cmds[0]), exp_r1)
+                self.assertEqual(variant_flag(seen_cmds[1]), exp_salvage)
+                self.assertIn("Keep reasoning brief", seen_cmds[1][-1])
+                self.assertEqual(result["effort"], exp_r1 or "CLI default")
+                self.assertEqual(result["salvage"].get("effort"), exp_salvage)
+                if exp_note:
+                    self.assertIn(exp_note, result["notes"])
+                else:
+                    self.assertFalse(any("salvage effort stepped down" in n for n in result["notes"]))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            req = adapters.AdapterRequest(
+                "demo", "opencode", root, root, model="router/m1", effort="high", lenses=["security"]
+            )
+            local_cfg = {"provider": {"router": {"models": {"m1": {"variants": {"low": {}, "high": {}}}}}}}
+
+            def fail_salvage(cmd, *, out_jsonl, **kwargs):
+                resumed = "-s" in cmd
+                events = (
+                    [reasoning_err] if resumed else ([{"type": "step_finish", "sessionID": "s"}] * 4 + [reasoning_err])
+                )
+                out_jsonl.write_text("\n".join(map(json.dumps, events)), encoding="utf-8")
+                return 1, "", False
+
+            with (
+                patch("registry.resolve_binary", return_value="mock"),
+                patch("process_exec.get_cli_version", return_value="mock"),
+                patch("process_exec.run_stream_jsonl", side_effect=fail_salvage),
+            ):
+                failed = adapters.run_adapter(
+                    req, {}, catalog=adapters.models.Catalog(), local_defaults=("", "", local_cfg)
+                )
+            self.assertEqual(failed["status"], "failed")
+            self.assertEqual(failed["salvage"]["trigger"], "reasoning_exhausted")
+            self.assertEqual(failed["salvage"]["failure_reason"], "cli_error")
+
+    def test_opencode_non_recoverable_or_zero_step_errors_never_salvage(self):
+        cases = [
+            ("zero_steps", 0, [{"type": "error", "sessionID": "s", "error": "whole output spent on reasoning"}]),
+            (
+                "quota_2056",
+                4,
+                [{"type": "error", "sessionID": "s", "error": "quota exhausted (2056) spent on reasoning"}],
+            ),
+            ("auth_401", 4, [{"type": "error", "sessionID": "s", "error": "HTTP 401 unauthorized reasoning error"}]),
+            (
+                "context_limit",
+                4,
+                [{"type": "error", "sessionID": "s", "error": "maximum context length spent on reasoning"}],
+            ),
+            ("crash_no_event", 4, []),
+        ]
+        for label, steps, extra_events in cases:
+            with self.subTest(case=label), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                req = adapters.AdapterRequest(
+                    "demo", "opencode", root, root, model="router/m1", effort="high", lenses=["security"]
+                )
+                local_cfg = {"provider": {"router": {"models": {"m1": {"variants": {"low": {}, "high": {}}}}}}}
+
+                def stream(cmd, *, out_jsonl, step_count=steps, tail=extra_events, **kwargs):
+                    events = [{"type": "step_finish", "sessionID": "s"}] * step_count + list(tail)
+                    out_jsonl.write_text("\n".join(map(json.dumps, events)), encoding="utf-8")
+                    return 1, "", False
+
+                with (
+                    patch("registry.resolve_binary", return_value="mock"),
+                    patch("process_exec.get_cli_version", return_value="mock"),
+                    patch("process_exec.run_stream_jsonl", side_effect=stream) as calls,
+                ):
+                    result = adapters.run_adapter(
+                        req, {}, catalog=adapters.models.Catalog(), local_defaults=("", "", local_cfg)
+                    )
+                self.assertEqual(calls.call_count, 1)
+                self.assertEqual(result["status"], "failed")
+                self.assertNotIn("salvage", result)

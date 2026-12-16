@@ -20,14 +20,14 @@
 1. **第 1 层：Skill 控制面（`SKILL.md` + 6 份 `references/*.md`，由宿主 Agent 运行）**
    宿主 Agent 负责语义判断。它先推断审查范围、选定单端或多端执行模式、路由 16 个透镜并实时读取本机上游 Skill，再生成带范围约束的审查 Brief。执行完成后，由它对照本地源码核真，按你的提问语言写出最终报告。
 2. **第 2 层：确定性 Python 执行器（`scripts/*.py`，纯 Python 3.9+ 标准库）**
-   执行器按职责拆分模块，每个文件最多 500 行。`probe` 检查 CLI 和配置，按名称查找候选模型。`prepare` 记录 SHA-256 基线并按需生成补丁。`run` 并行派发批次、隔离权限、解析输出并核对基线，`cancel` 可中止指定批次。`verify` 在本地审查结束后核对基线，`cleanup` 清理有归属标记的临时目录。
+   执行器按职责拆分模块，每个文件最多 500 行。`probe` 检查 CLI 和配置，按名称查找候选模型。`prepare` 记录 SHA-256 基线并按需生成补丁。`run` 并行派发批次、隔离权限、解析输出并核对基线，`status` 报告后台启动状态与进度快照，`cancel` 可中止指定批次。`verify` 在本地审查结束后核对基线，`cleanup` 清理有归属标记的临时目录。
 3. **第 3 层：审查执行面（单 Agent 本地执行 或 7 个外部审查 CLI）**
    嵌套沙箱阻止 Codex 执行命令时，执行器按补丁和 `targets` 生成最多 96 KiB 的带行号摘录，并用符号匹配寻找可能的定义、调用方和测试。宿主核对匹配结果并补充必要的 Git 或 PR 证据。
 
 ## 六步执行流程
 
 1. **锁定输入**。依次检查你指定的目标、当前对话刚讨论或改动的目标、工作区未提交的改动、当前分支相对默认分支的差异。取首个非空范围，只有四项都为空时才询问范围。宿主确定输出语言，自动选择执行模式。
-2. **透镜路由与 Skill 组合**：按场景自动配透镜或响应点名，只加载命中的 `references/lenses-*.md`，实时读取本机上游 Skill，并按每批透镜预算拆成并行批次（常规 1–4 个，慢路由 CLI 1–2 个）。
+2. **透镜路由与 Skill 组合**：按场景自动配透镜或响应点名，只加载命中的 `references/lenses-*.md`，实时读取本机上游 Skill，并按每批透镜预算拆成并行批次（常规 1–4 个，慢速审查端 1–2 个）。
 3. **准备隔离工作目录**：运行 `audit_runner.py prepare`，在 `$TMPDIR/trust-but-verify-*` 下写入归属标记、可选的 `diff.patch` 和运行前的 `baseline.json`。随后按需收集 Git 或 PR 证据，编写审查 Brief 和多端模式下的 `jobs.json`。如果所有批次都缺少必要证据，先运行 `verify` 再结束。
 4. **执行审查与零写入门禁**：先向用户发一条简洁派发提示，随后多端模式跑 `audit_runner.py run`，单端模式本地只读审查后跑 `audit_runner.py verify`。只要仓库出现改动或采样失败，立刻以退出码 `3`（`DIRTY`）硬停。
 5. **核真与结果收敛**：对照本地源码核查全部 `P0`/`P1` 与核心指控，将多端重复根因合并为 `Consensus` / `Unique (<cli>)`，把证伪指控归档进独立表格。
@@ -45,7 +45,7 @@
 
 运行结束后只要摘要有任意变化，或者采样本身出错，执行器立刻以退出码 `3`（`DIRTY`）硬停，中断后续汇报。
 
-**明确边界**：SHA-256 基线不覆盖 Git 仓库中的 `.gitignore` 忽略目录、非 Git 目录的缓存排除项（`.git`、`node_modules`、`.venv`、`venv`、`.pytest_cache`、`.DS_Store`）、refs 之外的 `.git/` 内部文件（hooks、本地 config）、仓库外软链接目标以及外部 CLI 自身出网行为。实验性适配器 `mcode` 仅事后校验，无法事前拦截写入。详见 [SECURITY.md](../SECURITY.md)。
+**明确边界**：SHA-256 基线不覆盖 Git 仓库中的 `.gitignore` 忽略的未跟踪文件与目录、非 Git 目录的缓存排除项（`.git`、`node_modules`、`.venv`、`venv`、`.pytest_cache`、`.DS_Store`）、refs 之外的 `.git/` 内部文件（hooks、本地 config）、仓库外软链接目标、`<repo_root>` 之外的文件以及外部 CLI 自身出网行为。实验性适配器 `mcode` 仅事后校验，无法事前拦截写入。详见 [SECURITY.md](../SECURITY.md)。
 
 ### 02. 视角独立与冷审（跨模型共识）
 
@@ -68,7 +68,7 @@
 
 冷审时，`results` 中的批次只有在所有指定章节通过结构检查时才返回 `success`。正常退出但未交付完整报告的批次标为 `incomplete`。每节的 `lens_coverage` 分为完整（`complete`）、有明确证据缺口（`partial`）、缺节（`missing`）和结构不完整（`malformed`）。`missing_lenses` 只列缺节。顶层 `coverage` 按透镜汇总章节结构的完整性。宿主按透镜的完成标准逐项核对证据，将缺少证据的任务标为 `Uncovered`，重新统计完成审查的审查端和去重后的已知模型数。部分交付中有证据支持的发现仍可单独核实。追问单独核验直接答复。
 
-OpenCode 首轮最多 24 步。冷审结束时若仍有章节缺失或结构不完整，执行器可在原会话中关闭工具补写一次，最多额外用时 420 秒，保留首轮发现。超时后有可用文本的批次仍标为 `timeout_partial`。Grok 分别报告超时无输出、超时输出截断和 JSON 无效。
+OpenCode 首轮最多 24 步。若审查以空超时结束、在已完成探索步数后空正常退出或因思考耗尽输出上限而中断，或冷审结束时仍有章节缺失或结构不完整，执行器会在原会话中关闭工具补写一次（最多额外 420 秒）并保留首轮发现。当模型声明了更低档位时，补写会对 `xhigh` 或 `max` 降档，并在思考耗尽中断后降到严格低于首轮的档位（若首轮未传 `--variant`，则优先选用已声明的 `low`、`none` 或 `medium` 档位）以压缩收尾思考开销。未声明匹配更低档位的模型沿用首轮设置。超时后有可用文本的批次仍标为 `timeout_partial`。Grok 分别报告超时无输出、超时输出截断和 JSON 无效。
 
 后台派发后，宿主通过 `status --work-dir <dir> --wait 10` 核对各审查进程是否已启动，向用户列出模型、推理档位和透镜。随后用 `status --work-dir <dir> --since <revision> --wait 60` 等待变化。额度耗尽等需要用户处理的失败会优先提示，其他批次继续执行。进度快照不含审查正文，最终以基线核验后的结果为准。
 
@@ -93,7 +93,7 @@ trust-but-verify/
 │   │   ├── lenses-audit.md       # 工程治理与复盘 3 透镜
 │   │   └── lenses-product.md     # 产品体验 2 透镜（ux-friction、motion）
 │   └── scripts/                  # 纯 Python 3.9+ 标准库执行器（每个模块 <= 500 行）
-│       ├── audit_runner.py       # 命令行入口：probe / prepare / run / cancel / verify / cleanup
+│       ├── audit_runner.py       # 命令行入口：probe / prepare / run / status / cancel / verify / cleanup
 │       ├── safe_io.py            # dir_fd 锚定原子文件读写与仓外路径边界守卫
 │       ├── session_store.py      # 仓外目录、严格基线绑定与无竞态安全清理
 │       ├── baseline_gate.py      # Git/非 Git 磁盘直算 SHA-256 基线（含空目录与权限位）
@@ -124,7 +124,7 @@ trust-but-verify/
 
 ## 宿主支持矩阵
 
-| 宿主 Agent | v0.1 支持档位 | 安装与调用 | 说明 |
+| 宿主 Agent | 支持档位 | 安装与调用 | 说明 |
 | :--- | :--- | :--- | :--- |
 | **Claude Code** | 承诺并实测 | `npx skills add`（`/trust-but-verify`）或原生插件（`/trust-but-verify:trust-but-verify`） | 默认在本地审查。外部审查优先使用已安装的 `codex` |
 | **Codex** | 承诺并实测 | `npx skills add`（`$trust-but-verify`） | 默认在本地审查。外部审查优先使用 `claude`，其次为 `agy` |
@@ -140,7 +140,7 @@ trust-but-verify/
 | `opencode` | 正式 | `--pure --agent plan`，禁用写/bash/MCP、隔离附件目录，通过 `opencode models --verbose` 通用透传插件注册模型 | 1–4 |
 | `agy` | 正式 | `--mode plan --disable-slash-commands`，禁用写/联网/子代理/`mcp(*)`，只读命令白名单正则 | 1–4 |
 | `grok` | 正式 | `--permission-mode plan --disable-web-search --no-subagents --no-memory --tools read_file,grep,list_dir --deny MCPTool` | 1–4 |
-| `kimi` | 正式（慢路由） | 冷审注入 `--agent-file` 禁用写/shell/联网/子代理工具（`-S` 追问受限于 Kimi CLI 参数互斥，沿用该会话原有配置） | 1–2 |
+| `kimi` | 正式（慢速审查端） | 冷审注入 `--agent-file` 禁用写/shell/联网/子代理工具（`-S` 追问受限于 Kimi CLI 参数互斥，沿用该会话原有配置） | 1–2 |
 | `mcode`（`minimax`） | 实验性 | 仅提示词约束 + 事后 SHA-256 零写入基线校验（无法事前拦截写操作） | 1–4 |
 
 ## 可选本机配置

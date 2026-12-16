@@ -10,6 +10,8 @@ import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+sys.dont_write_bytecode = True
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 ROOT_SCRIPTS = REPO_ROOT / "scripts"
 if str(ROOT_SCRIPTS) not in sys.path:
@@ -25,15 +27,30 @@ MAX_DESCRIPTION_CHARS = 1024
 MAX_PY_SOURCE_LINES = 500
 HOST_PATH_RE = re.compile(r"(?:/Users/[A-Za-z0-9._-]+|C:\\Users\\[A-Za-z0-9._-]+)")
 SECRET_LEAK_RE = re.compile(r"\b(?:gh[pou]_[A-Za-z0-9]{12,}|github_pat_[A-Za-z0-9_]{12,}|AKIA[0-9A-Z]{16})\b")
-IGNORED_SCAN_PREFIXES = (
-    ".git/",
-    ".scratch/",
-    ".ruff_cache/",
-    ".pytest_cache/",
-    ".mypy_cache/",
-    ".venv/",
-    "venv/",
+IGNORED_SCAN_DIRS = frozenset(
+    {
+        ".git",
+        ".scratch",
+        ".ruff_cache",
+        ".pytest_cache",
+        ".mypy_cache",
+        ".venv",
+        "venv",
+        "__pycache__",
+    }
 )
+IGNORED_SCAN_FILES = frozenset({".DS_Store"})
+
+
+def _iter_repo_files() -> list[Path]:
+    results: list[Path] = []
+    for root, dirs, files in os.walk(REPO_ROOT):
+        dirs[:] = sorted(d for d in dirs if d not in IGNORED_SCAN_DIRS)
+        root_path = Path(root)
+        for name in sorted(files):
+            if name not in IGNORED_SCAN_FILES:
+                results.append(root_path / name)
+    return results
 
 
 def _parse_frontmatter(text: str) -> tuple[dict[str, str], str]:
@@ -176,12 +193,8 @@ class SkillStructureTests(unittest.TestCase):
 
         raw_forbidden = os.environ.get("TBV_FORBIDDEN_TOKENS", "")
         extra_forbidden = [t.strip().lower() for t in raw_forbidden.split(",") if t.strip()]
-        for path in sorted(REPO_ROOT.rglob("*")):
-            if not path.is_file():
-                continue
+        for path in _iter_repo_files():
             rel = path.relative_to(REPO_ROOT).as_posix()
-            if rel.startswith(IGNORED_SCAN_PREFIXES) or "__pycache__" in path.parts:
-                continue
             text = path.read_text(encoding="utf-8", errors="replace")
             if rel != "tests/test_skill_structure.py":
                 self.assertIsNone(HOST_PATH_RE.search(text), f"hardcoded local home path found in {rel}")
@@ -293,21 +306,22 @@ class SkillStructureTests(unittest.TestCase):
 
     def test_zero_emoji_changelog_parity_openai_yaml_and_pinned_workflows(self) -> None:
         emoji_re = re.compile(r"[\U0001F300-\U0001FAFF\U00002600-\U000027BF]")
-        for path in sorted(REPO_ROOT.rglob("*")):
-            if not path.is_file():
-                continue
+        for path in _iter_repo_files():
             rel = path.relative_to(REPO_ROOT).as_posix()
-            if rel.startswith(IGNORED_SCAN_PREFIXES) or "__pycache__" in path.parts:
-                continue
             if path.suffix == ".png":
                 self.assertTrue(path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"), f"invalid PNG signature: {rel}")
                 continue
             text = path.read_text(encoding="utf-8", errors="replace")
             self.assertIsNone(emoji_re.search(text), f"emoji found in tracked file: {rel}")
 
-        plugin_ver = json.loads((REPO_ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
+        plugin_ver = release_tool.read_plugin_version(REPO_ROOT)
+        self.assertEqual(release_tool.verify_tag(REPO_ROOT, f"v{plugin_ver}"), plugin_ver)
         changelog = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertRegex(changelog, rf"(?m)^##\s+\[{re.escape(plugin_ver)}\]")
+        self.assertEqual(
+            release_tool.first_released_version(changelog),
+            plugin_ver,
+            "top released CHANGELOG.md section must match .claude-plugin/plugin.json version",
+        )
 
         openai_yaml = (SKILL_DIR / "agents" / "openai.yaml").read_text(encoding="utf-8")
         for req in (
@@ -319,15 +333,32 @@ class SkillStructureTests(unittest.TestCase):
         ):
             self.assertIn(req, openai_yaml)
 
-        sha_uses_re = re.compile(r"uses:\s+([^\s#]+)")
-        for wf in sorted((REPO_ROOT / ".github" / "workflows").glob("*.yml")):
+        sha_uses_re = re.compile(r"^\s*(?:-\s*)?uses:\s+([^\s#]+)", re.MULTILINE)
+        wf_files = sorted(p for p in (REPO_ROOT / ".github" / "workflows").iterdir() if p.suffix in (".yml", ".yaml"))
+        actions_dir = REPO_ROOT / ".github" / "actions"
+        action_files = (
+            sorted(p for p in actions_dir.rglob("*") if p.is_file() and p.name in ("action.yml", "action.yaml"))
+            if actions_dir.is_dir()
+            else []
+        )
+        self.assertTrue(wf_files, "expected GitHub workflow files")
+        for wf in wf_files:
             wf_text = wf.read_text(encoding="utf-8")
             self.assertIn("permissions:", wf_text, f"{wf.name} must declare explicit permissions")
-            for m in sha_uses_re.finditer(wf_text):
-                ref = m.group(1)
+        for gh_file in wf_files + action_files:
+            rel_gh = gh_file.relative_to(REPO_ROOT).as_posix()
+            for m in sha_uses_re.finditer(gh_file.read_text(encoding="utf-8")):
+                ref = m.group(1).strip("'\"")
                 if ref.startswith("./"):
+                    local_target = (REPO_ROOT / ref[2:]).resolve()
+                    has_action = (
+                        local_target.is_file()
+                        or (local_target / "action.yml").is_file()
+                        or (local_target / "action.yaml").is_file()
+                    )
+                    self.assertTrue(has_action, f"{rel_gh} references missing local action: {ref}")
                     continue
-                self.assertRegex(ref, r"@[0-9a-f]{40}$", f"{wf.name} action must be pinned to 40-char SHA: {ref}")
+                self.assertRegex(ref, r"@[0-9a-f]{40}$", f"{rel_gh} action must be pinned to 40-char SHA: {ref}")
 
 
 if __name__ == "__main__":

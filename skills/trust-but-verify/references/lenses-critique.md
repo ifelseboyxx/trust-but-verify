@@ -36,7 +36,7 @@ Inject only the Lenses selected for this Batch into the Brief. Every Lens obeys 
 - **Focus**: Look beyond the edited file, anchor the single core fact that makes this change safe (**single safety premise**), and trace cross-boundary cascades that `grep` alone misses.
 - **Evidence ladder (push as deep as read-only inspection allows and label the tier reached)**: `L1 Verbal claim` (discard) -> `L2 Source/dependency file:line` -> `L3 Step-by-step reachability trace` -> `L4 Read-only command/check proof`.
 - **Required checks**:
-  1. **Single safety premise**: Identify the 1–2 decisive facts supporting safety and state their evidence tier; mark `Unverified` if not provable from local source.
+  1. **Single safety premise**: Identify the 1–2 decisive facts supporting safety and state their evidence tier; mark `Inconclusive` if not provable from local source.
   2. **Four propagation chains**: Inspect **cross-module coupling** (callers/callees, wire/data formats, lifecycle order, concurrency), **user/caller behavior** (contract expectations, misuse traps), **system complexity** (new branches, dual paths, state combinations), and **long-term maintenance** (whether future sibling edits turn into shotgun surgery).
   3. **Separate confirmed risks from cleared areas**: List confirmed risks separately from checked-and-cleared items (`Cleared` + `file:line` basis).
 - **Exit criterion**: Single safety premise with evidence tier, all four propagation chains covered (`No material ripple` when none), and split Confirmed vs `Cleared` lists.

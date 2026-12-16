@@ -5,10 +5,12 @@ from __future__ import annotations
 import os
 import re
 import selectors
+import shutil
 import signal
 import subprocess
 import threading
 import time
+from contextlib import suppress
 from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Callable
@@ -16,6 +18,7 @@ from typing import Any, Callable
 import parsers
 import progress
 import session_store
+import workspace
 
 HOST_SESSION_ENV_VARS: tuple[str, ...] = (
     "ANTIGRAVITY_AGENT",
@@ -26,7 +29,6 @@ HOST_SESSION_ENV_VARS: tuple[str, ...] = (
     "CODEX_CI",
     "CODEX_SANDBOX",
 )
-
 ALWAYS_STRIP_SECRET_VARS: tuple[str, ...] = (
     "AWS_ACCESS_KEY_ID",
     "AWS_SECRET_ACCESS_KEY",
@@ -38,23 +40,7 @@ ALWAYS_STRIP_SECRET_VARS: tuple[str, ...] = (
     "PYPI_TOKEN",
     "DOCKER_PASSWORD",
 )
-
-GIT_DANGEROUS_ENV_VARS: tuple[str, ...] = (
-    "GIT_DIR",
-    "GIT_WORK_TREE",
-    "GIT_INDEX_FILE",
-    "GIT_COMMON_DIR",
-    "GIT_OBJECT_DIRECTORY",
-    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-    "GIT_EXTERNAL_DIFF",
-    "GIT_EXEC_PATH",
-    "GIT_CONFIG_PARAMETERS",
-    "GIT_CONFIG_COUNT",
-    "GIT_SSH",
-    "GIT_SSH_COMMAND",
-    "GIT_EDITOR",
-    "GIT_PAGER",
-)
+GIT_DANGEROUS_ENV_VARS = workspace.GIT_DANGEROUS_ENV_VARS
 
 CLI_PROVIDER_SECRET_VARS: dict[str, tuple[str, ...]] = {
     "codex": ("OPENAI_API_KEY",),
@@ -142,51 +128,36 @@ def _signal_group(proc: subprocess.Popen[Any], sig: int) -> None:
         os.killpg(proc.pid, sig)
     except OSError:
         if proc.poll() is None:
-            try:
+            with suppress(OSError):
                 proc.send_signal(sig)
-            except OSError:
-                pass
 
 
-def terminate_proc(
-    proc: subprocess.Popen[Any],
-    sig: int = signal.SIGTERM,
-    grace_sec: float = 5.0,
-) -> None:
+def terminate_proc(proc: subprocess.Popen[Any], sig: int = signal.SIGTERM, grace_sec: float = 5.0) -> None:
     _signal_group(proc, sig)
     if proc.poll() is None:
-        try:
+        with suppress(subprocess.TimeoutExpired):
             proc.wait(timeout=grace_sec)
-        except subprocess.TimeoutExpired:
-            pass
     _signal_group(proc, signal.SIGKILL)
     if proc.poll() is None:
-        try:
+        with suppress(subprocess.TimeoutExpired):
             proc.wait(timeout=3.0)
-        except subprocess.TimeoutExpired:
-            pass
 
 
 def _close_pipes(proc: subprocess.Popen[Any]) -> None:
     for pipe in (proc.stdin, proc.stdout, proc.stderr):
         if pipe is not None:
-            try:
+            with suppress(OSError, ValueError):
                 pipe.close()
-            except OSError:
-                pass
 
 
 def _feed_stdin(pipe: Any, data: bytes) -> None:
     try:
-        pipe.write(data)
-        pipe.flush()
-    except OSError:
-        pass
+        with suppress(OSError, ValueError):
+            pipe.write(data)
+            pipe.flush()
     finally:
-        try:
+        with suppress(OSError, ValueError):
             pipe.close()
-        except OSError:
-            pass
 
 
 class Cancelled(Exception):
@@ -221,23 +192,17 @@ def _wait_after_eof(proc: subprocess.Popen[Any], deadline: float, timed_out: boo
 
 
 def _cleanup_proc(
-    proc: subprocess.Popen[Any],
-    sel: selectors.BaseSelector,
-    *,
-    timed_out: bool,
-    timeout_sig: int,
-    grace_sec: float,
+    proc: subprocess.Popen[Any], sel: selectors.BaseSelector, *, timeout_sig: int, grace_sec: float
 ) -> None:
     sel.close()
-    if timed_out or proc.poll() is None:
+    if proc.poll() is None:
         terminate_proc(proc, sig=timeout_sig, grace_sec=grace_sec)
     else:
         _signal_group(proc, signal.SIGKILL)
     _close_pipes(proc)
-    try:
-        proc.wait(timeout=3.0)
-    except subprocess.TimeoutExpired:
-        pass
+    if proc.poll() is None:
+        with suppress(subprocess.TimeoutExpired):
+            proc.wait(timeout=3.0)
 
 
 def _spawn_with_selector(
@@ -253,12 +218,16 @@ def _spawn_with_selector(
         stderr=subprocess.PIPE,
         start_new_session=True,
     )
-    assert proc.stdout is not None and proc.stderr is not None
-    os.set_blocking(proc.stdout.fileno(), False)
-    os.set_blocking(proc.stderr.fileno(), False)
     sel = selectors.DefaultSelector()
-    sel.register(proc.stdout, selectors.EVENT_READ, "stdout")
-    sel.register(proc.stderr, selectors.EVENT_READ, "stderr")
+    try:
+        assert proc.stdout is not None and proc.stderr is not None
+        os.set_blocking(proc.stdout.fileno(), False)
+        os.set_blocking(proc.stderr.fileno(), False)
+        sel.register(proc.stdout, selectors.EVENT_READ, "stdout")
+        sel.register(proc.stderr, selectors.EVENT_READ, "stderr")
+    except BaseException:
+        _cleanup_proc(proc, sel, timeout_sig=signal.SIGTERM, grace_sec=1.0)
+        raise
     return proc, sel
 
 
@@ -297,18 +266,33 @@ def _drain_process(
 ) -> bool:
     """Shared non-blocking selector loop, EOF wait, and process-group cleanup."""
     timed_out = False
+    exited_at: float | None = None
+    sigterm_sent = False
+    grandchild_grace = min(grace_sec, 2.0)
     try:
         progress.notify(phase)
         while sel.get_map():
             check_cancelled()
-            remaining = deadline - time.monotonic()
+            now = time.monotonic()
+            remaining = deadline - now
             if remaining <= 0:
                 timed_out = True
-                terminate_proc(proc, sig=timeout_sig, grace_sec=grace_sec)
                 break
-            events = sel.select(timeout=min(0.5, remaining))
+            if proc.poll() is not None:
+                if exited_at is None:
+                    exited_at = now
+                elif now - exited_at >= grandchild_grace:
+                    _signal_group(proc, signal.SIGKILL)
+                    break
+            wait_for = min(0.5, remaining)
+            if exited_at is not None:
+                wait_for = min(wait_for, max(0.05, grandchild_grace - (now - exited_at)))
+            events = sel.select(timeout=wait_for)
             if not events:
-                if proc.poll() is not None:
+                if proc.poll() is not None and not sigterm_sent:
+                    if exited_at is None:
+                        exited_at = time.monotonic()
+                    sigterm_sent = True
                     _signal_group(proc, signal.SIGTERM)
                 continue
             for key, _ in events:
@@ -321,10 +305,8 @@ def _drain_process(
                     chunk = b""
                 if not chunk:
                     sel.unregister(stream)
-                    try:
+                    with suppress(OSError):
                         stream.close()
-                    except OSError:
-                        pass
                     continue
                 if key.data == "stdout":
                     on_stdout(chunk)
@@ -334,7 +316,7 @@ def _drain_process(
             on_eof()
         timed_out = _wait_after_eof(proc, deadline, timed_out)
     finally:
-        _cleanup_proc(proc, sel, timed_out=timed_out, timeout_sig=timeout_sig, grace_sec=grace_sec)
+        _cleanup_proc(proc, sel, timeout_sig=timeout_sig, grace_sec=grace_sec)
     return timed_out
 
 
@@ -352,9 +334,14 @@ def run_capture(
     truncated_out: list[bool] | None = None,
 ) -> tuple[int, str, str, bool]:
     """Run CLI with bounded stdout/stderr buffers and strict wall-clock timeout."""
-    proc, sel = _spawn_with_selector(cmd, cwd=cwd, env=env, stdin_pipe=stdin_text is not None)
-    if stdin_text is not None and proc.stdin is not None:
-        threading.Thread(target=_feed_stdin, args=(proc.stdin, stdin_text.encode("utf-8")), daemon=True).start()
+    stdin_bytes = stdin_text.encode("utf-8", errors="replace") if stdin_text is not None else None
+    proc, sel = _spawn_with_selector(cmd, cwd=cwd, env=env, stdin_pipe=stdin_bytes is not None)
+    if stdin_bytes is not None and proc.stdin is not None:
+        try:
+            threading.Thread(target=_feed_stdin, args=(proc.stdin, stdin_bytes), daemon=True).start()
+        except BaseException:
+            _cleanup_proc(proc, sel, timeout_sig=timeout_sig, grace_sec=1.0)
+            raise
     stdout_buf = bytearray()
     stderr_state: list[Any] = [bytearray(), bytearray(), False]
     stdout_truncated = False
@@ -396,7 +383,6 @@ def run_stream_jsonl(
     root_dir: Path | None = None,
 ) -> tuple[int, str, bool]:
     """Run CLI with non-blocking stdout/stderr, bounded buffers, and strict wall-clock timeout."""
-    proc, sel = _spawn_with_selector(cmd, cwd=cwd, env=env, stdin_pipe=False)
     stdout_buf = bytearray()
     stderr_state: list[Any] = [bytearray(), bytearray(), False]
     written_bytes = 0
@@ -419,6 +405,7 @@ def run_stream_jsonl(
                 was_truncated = True
 
     with session_store.open_safe_write_text(out_jsonl, root_dir=root_dir or out_jsonl.parent) as writer:
+        proc, sel = _spawn_with_selector(cmd, cwd=cwd, env=env, stdin_pipe=False)
 
         def _on_stdout(chunk: bytes) -> None:
             nonlocal was_truncated, dropping_overlong
@@ -482,17 +469,19 @@ def run_bounded_probe(
 
 def get_cli_version(binary: str) -> str:
     rc, stdout, stderr, timed_out = run_bounded_probe([binary, "--version"], timeout_sec=10.0)
-    if timed_out or rc == 127:
+    if timed_out or rc != 0:
         return ""
     out = (stdout or stderr or "").strip().splitlines()
-    return parsers.strip_ansi(out[0]).strip() if out else ""
+    return redact_secrets(out[0]).strip() if out else ""
 
 
 def probe_codex_sandbox(binary: str) -> tuple[str, bool]:
     """Probe codex sandbox availability -> ('read-only'|'blocked'|'unknown', is_blocked)."""
-    rc, stdout, stderr, timed_out = run_bounded_probe(
-        [binary, "sandbox", "--", "/usr/bin/true"], timeout_sec=10.0, env=build_child_env(target_cli="codex")
+    env = build_child_env(target_cli="codex")
+    true_bin = shutil.which("true", path=env["PATH"]) or (
+        "/bin/true" if os.path.exists("/bin/true") else "/usr/bin/true"
     )
+    rc, stdout, stderr, timed_out = run_bounded_probe([binary, "sandbox", "--", true_bin], timeout_sec=10.0, env=env)
     if timed_out or rc == 127:
         return "unknown", False
     if rc == 0:

@@ -140,9 +140,7 @@ def canonical_cli(name: str, cfg: dict[str, Any] | None = None) -> str:
 
 
 def resolve_cli_and_model(
-    name: str,
-    explicit_model: str = "",
-    cfg: dict[str, Any] | None = None,
+    name: str, explicit_model: str = "", cfg: dict[str, Any] | None = None
 ) -> tuple[str, str, str]:
     """Resolve CLI name and effective model -> (cli, model, source)."""
     alias_cli, alias_model = user_config.resolve_user_alias(name, cfg or {})
@@ -167,11 +165,8 @@ def resolve_effort(
     """Resolve requested effort -> (effort, source) without inventing defaults."""
     if explicit_effort.strip():
         return explicit_effort.strip().lower(), "explicit"
-    norm_depth = depth.strip().lower()
-    if norm_depth in DEPTH_TO_EFFORT:
-        mapped = DEPTH_TO_EFFORT[norm_depth]
-        if mapped:
-            return mapped, "explicit"
+    if mapped := DEPTH_TO_EFFORT.get(depth.strip().lower()):
+        return mapped, "explicit"
     rev_cfg = ((cfg or {}).get("reviewers") or {}).get(cli) or {}
     cfg_effort = str(rev_cfg.get("effort") or "").strip().lower()
     if cfg_effort:
@@ -181,14 +176,9 @@ def resolve_effort(
 
 def extract_agy_effort_suffix(model: str) -> str:
     trimmed = model.strip()
-    if not trimmed:
-        return ""
-    m_slug = AGY_SLUG_EFFORT_RE.search(trimmed)
-    if m_slug:
-        return m_slug.group(1).lower()
-    m_disp = AGY_DISPLAY_EFFORT_RE.search(trimmed)
-    if m_disp:
-        return m_disp.group(1).lower()
+    for pat in (AGY_SLUG_EFFORT_RE, AGY_DISPLAY_EFFORT_RE):
+        if match := pat.search(trimmed):
+            return match.group(1).lower()
     return ""
 
 
@@ -283,27 +273,51 @@ def _load_toml(path: Path) -> dict[str, Any]:
 def _split_toml_path(header: str) -> list[str]:
     parts: list[str] = []
     buf: list[str] = []
-    in_quote: str | None = None
+    in_quote = ""
     for ch in header:
         if in_quote:
             if ch == in_quote:
-                in_quote = None
+                in_quote = ""
             else:
                 buf.append(ch)
-            continue
-        if ch in ('"', "'"):
+        elif ch in ('"', "'"):
             in_quote = ch
         elif ch == ".":
-            token = "".join(buf).strip()
-            if token:
-                parts.append(token)
+            if tok := "".join(buf).strip():
+                parts.append(tok)
             buf = []
         else:
             buf.append(ch)
-    token = "".join(buf).strip()
-    if token:
-        parts.append(token)
+    if tok := "".join(buf).strip():
+        parts.append(tok)
     return parts
+
+
+def _strip_toml_comment(line: str) -> str:
+    in_quote = ""
+    escaped = False
+    for idx, ch in enumerate(line):
+        if in_quote:
+            if escaped:
+                escaped = False
+            elif in_quote == '"' and ch == "\\":
+                escaped = True
+            elif ch == in_quote:
+                in_quote = ""
+        elif ch in ('"', "'"):
+            in_quote = ch
+        elif ch == "#":
+            return line[:idx].strip()
+    return line.strip()
+
+
+def _descend_toml(root: dict[str, Any], keys: list[str]) -> dict[str, Any]:
+    curr = root
+    for key in keys:
+        if not isinstance(curr.get(key), dict):
+            curr[key] = {}
+        curr = curr[key]
+    return curr
 
 
 def _fallback_toml_kv(text: str) -> dict[str, Any]:
@@ -311,24 +325,21 @@ def _fallback_toml_kv(text: str) -> dict[str, Any]:
     data: dict[str, Any] = {}
     section: dict[str, Any] = data
     for raw_line in text.splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#"):
+        line = _strip_toml_comment(raw_line)
+        if not line:
             continue
         if line.startswith("[") and line.endswith("]"):
-            keys = _split_toml_path(line[1:-1].strip())
-            curr: dict[str, Any] = data
-            for k in keys:
-                nxt = curr.get(k)
-                if not isinstance(nxt, dict):
-                    nxt = {}
-                    curr[k] = nxt
-                curr = nxt
-            section = curr
+            section = _descend_toml(data, _split_toml_path(line[1:-1].strip()))
             continue
         if "=" not in line:
             continue
-        key, _, value = line.partition("=")
-        section[key.strip()] = value.split("#", 1)[0].strip().strip('"').strip("'")
+        raw_key, _, value = line.partition("=")
+        keys = _split_toml_path(raw_key.strip())
+        if keys:
+            val = value.strip()
+            if len(val) >= 2 and val[0] == val[-1] and val[0] in ('"', "'"):
+                val = val[1:-1]
+            _descend_toml(section, keys[:-1])[keys[-1]] = val
     return data
 
 
@@ -396,10 +407,9 @@ def mcode_effort_options(model_id: str, yaml_path: Path | None = None) -> list[s
     if not target:
         return None
     bare = target.split("/", 1)[-1] if "/" in target else target
-    if bare in models:
-        return list(models[bare].get("effort_options") or [])
-    if target in models:
-        return list(models[target].get("effort_options") or [])
+    for key in (bare, target):
+        if key in models:
+            return list(models[key].get("effort_options") or [])
     return None
 
 
@@ -413,12 +423,7 @@ def _read_json_file(path: Path) -> dict[str, Any]:
         return {}
 
 
-def probe_local_cli(
-    cli: str,
-    *,
-    offline: bool = False,
-    cfg: dict[str, Any] | None = None,
-) -> dict[str, Any]:
+def probe_local_cli(cli: str, *, offline: bool = False, cfg: dict[str, Any] | None = None) -> dict[str, Any]:
     """Read-only probe of binary path and non-secret local defaults for one CLI."""
     name = canonical_cli(cli, cfg)
     if name not in PROFILES:
@@ -427,8 +432,7 @@ def probe_local_cli(
     profile = PROFILES[name]
     rev_cfg = ((cfg or {}).get("reviewers") or {}).get(name) or {}
 
-    local_model = ""
-    local_effort = ""
+    local_model, local_effort = "", ""
     available_models: list[str] = []
 
     if name == "codex":
