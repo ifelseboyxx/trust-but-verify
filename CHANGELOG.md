@@ -4,6 +4,21 @@ All notable changes to `trust-but-verify` are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.1] - 2026-12-16
+
+### Changed
+
+- OpenCode salvage now triggers on reasoning-exhausted cutoffs after completed steps (ignoring numeric token counts in error text), steps `--variant` down to a declared lower tier on `xhigh` or `max` runs and reasoning-exhausted cutoffs, and records `salvage.effort` and step-down notes for Provenance reporting.
+- `scripts/release_tool.py` now validates manifest JSON shapes with `TypeError`, ignores level-2 headings inside Markdown code fences, supports Keep a Changelog linked headings, and rejects duplicate version sections.
+- Repository structure tests now verify the top `CHANGELOG.md` release heading through `release_tool.verify_tag`, check `.github/actions/` and local action targets for SHA pinning, and prune ignored directories during scans.
+
+### Fixed
+
+- Prevented OpenCode streams with fatal error events from being marked `success`, preserved full error payloads for recovery classification before truncating reported anomalies, and unwrapped nested JSON error messages.
+- Guarded all JSONL and adapter parsers against `RecursionError` on deeply nested inputs, classified `agy` and `mcode` timeouts consistently as `timeout` or `timeout_partial`, handled explicit JSON `null` stop reasons in Grok, and appended Codex stderr anomalies.
+- Prevented leaked child processes on stream setup errors in `process_exec.py`, added bounded grandchild pipe draining without false timeouts, redacted and gated `get_cli_version` on zero exit codes, and resolved `true` via `PATH` in `probe_codex_sandbox`.
+- Ignored user `color.diff`, `color.ui`, `diff.noprefix`, and `diff.mnemonicPrefix` Git config during patch generation, rejected Git subdirectories in `generate_diff_patch` and `capture_baseline`, replaced recursive ignored-directory traversal with level-by-level BFS in `baseline_gate.py`, fixed EOF pure-deletion hunks in `evidence.py`, and fixed Python 3.9 and 3.10 TOML fallback parsing for inline comments, quoted values, and dotted keys.
+
 ## [0.4.0] - 2026-12-14
 
 ### Added
