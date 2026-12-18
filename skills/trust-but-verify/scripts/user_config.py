@@ -24,7 +24,7 @@ ALLOWED_REVIEWER_KEYS: frozenset[str] = frozenset(
     {"model", "effort", "lens_budget", "timeout_sec", "allow_nested_sandbox_fallback"}
 )
 RESERVED_CLI_NAMES: frozenset[str] = frozenset(
-    {"codex", "claude", "codebuddy", "opencode", "agy", "grok", "kimi", "mcode", "minimax"}
+    {"codex", "claude", "codebuddy", "opencode", "agy", "grok", "kimi", "traecli", "mcode", "minimax"}
 )
 
 

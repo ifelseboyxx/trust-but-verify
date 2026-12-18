@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import cli_adapters_extra
-import codex_adapter
+import exec_adapter
 import grok_adapter
 import models
 import opencode_adapter
@@ -326,7 +326,8 @@ def _run_claude_stream(
 
 
 DISPATCH = {
-    "codex": codex_adapter.run_codex,
+    "codex": partial(exec_adapter.run_exec, "codex"),
+    "traecli": partial(exec_adapter.run_exec, "traecli"),
     "claude": partial(_run_claude_stream, "claude"),
     "opencode": opencode_adapter.run_opencode,
     "agy": cli_adapters_extra.run_agy,
@@ -404,6 +405,11 @@ def run_adapter(
     }
     if cli == "opencode":
         dispatch_kwargs.update(local_cfg=oc_local_cfg, catalog=catalog)
+    if cli == "traecli":
+        # --ignore-user-config isolates hooks and MCP. Restore only the selected model and effort.
+        dispatch_kwargs.update(
+            resolved_model=resolved_model or local_model, resolved_effort=resolved_effort or local_effort
+        )
     raw = DISPATCH[cli](req, binary, timeout_sec, **dispatch_kwargs)
     duration = round(time.monotonic() - started, 1)
 

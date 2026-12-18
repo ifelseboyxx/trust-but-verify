@@ -21,7 +21,7 @@
    宿主 Agent 负责语义判断。它先推断审查范围、选定单端或多端执行模式、路由 18 个透镜并实时读取本机上游 Skill，再生成带范围约束的审查 Brief。执行完成后，由它对照本地源码核真，按你的提问语言写出最终报告。
 2. **第 2 层：确定性 Python 执行器（`scripts/*.py`，纯 Python 3.9+ 标准库）**
    执行器按职责拆分模块，每个文件最多 500 行。`probe` 检查 CLI 和配置，按名称查找候选模型。`prepare` 记录 SHA-256 基线并按需生成补丁。`run` 并行派发批次、隔离权限、解析输出并核对基线，`status` 报告后台启动状态与进度快照，`cancel` 可中止指定批次。`verify` 在本地审查结束后核对基线，`cleanup` 清理有归属标记的临时目录。
-3. **第 3 层：审查执行面（单 Agent 本地执行 或 8 个外部审查 CLI）**
+3. **第 3 层：审查执行面（单 Agent 本地执行 或 9 个外部审查 CLI）**
    嵌套沙箱阻止 Codex 执行命令时，执行器按补丁和 `targets` 生成最多 96 KiB 的带行号摘录，并用符号匹配寻找可能的定义、调用方和测试。宿主核对匹配结果并补充必要的 Git 或 PR 证据。
 
 ## 六步执行流程
@@ -99,7 +99,7 @@ trust-but-verify/
 │   ├── SKILL.md                  # 宿主 Agent 六步控制面
 │   ├── agents/openai.yaml        # Codex 界面元数据与手动触发策略
 │   ├── references/               # 按分支与命中透镜按需加载的参考文档
-│   │   ├── cli-adapters.md       # 8 个审查 CLI 能力、深度映射、配置与 jobs.json 契约
+│   │   ├── cli-adapters.md       # 审查 CLI 能力、深度映射、配置与 jobs.json 契约
 │   │   ├── report-format.md      # 冷审 Brief、无会话追问 Brief 与最终报告模板
 │   │   ├── lenses-upstream.md    # 基础工程 4 透镜（本机上游 Skill + 离线基线）
 │   │   ├── lenses-critique.md    # 批判性思维 7 透镜
@@ -113,7 +113,7 @@ trust-but-verify/
 │       ├── session_store.py      # 仓外目录、严格基线绑定与无竞态安全清理
 │       ├── baseline_gate.py      # Git/非 Git 磁盘直算 SHA-256 基线（含空目录与权限位）
 │       ├── workspace.py          # 过滤版 diff.patch（含零提交工作树）与加固 Git 命令
-│       ├── registry.py           # 8 个 CLI 画像、档位夹逼与本地只读探测
+│       ├── registry.py           # CLI 画像、档位夹逼与本地只读探测
 │       ├── user_config.py        # 原子化 ~/.config/trust-but-verify/config.json 加载器
 │       ├── process_exec.py       # 有界子进程捕获/流式执行、进程组终止与凭据剥离脱敏
 │       ├── stream_filters.py     # 各 CLI JSONL 流式行裁剪过滤器
@@ -122,7 +122,7 @@ trust-but-verify/
 │       ├── progress.py           # 后台启动确认与进度快照
 │       ├── dispatch.py           # 并行调度、取消、重跑和覆盖统计
 │       ├── evidence.py           # 有大小限制的带行号源码摘录
-│       ├── codex_adapter.py      # Codex 沙箱与材料传递
+│       ├── exec_adapter.py       # Codex 和 TRAE CLI 的沙箱与最终答复采集
 │       ├── grok_adapter.py       # Grok 只读工具白名单与终止原因
 │       ├── models.py             # OpenCode 模型发现与候选匹配
 │       ├── opencode_adapter.py   # opencode --pure + models --verbose 透传与 420s 收尾轮
@@ -133,7 +133,7 @@ trust-but-verify/
 
 ### 几个关键设计取舍
 
-- **不写死任何模型型号**：模型更迭远快于 Skill 发版。默认不传 `model`，直接沿用你本机各个 CLI 已经配好的默认模型；审查深度（`light` / `standard` / `deep`）只调推理档位，绝不私自换模型。
+- **不写死任何模型型号**：模型更迭远快于 Skill 发版。未指定 `model` 时沿用各 CLI 的本机默认模型。审查深度（`light` / `standard` / `deep`）只调整推理档位。
 - **测试留在仓库根目录**：`skills/trust-but-verify/` 会被直接装进用户环境，把 `tests/` 放在仓根可以避免测试桩进入安装目录，也不会污染被审查仓库的工作区。
 - **通用透传 `opencode --pure` 插件模型**：`--pure` 会为了安全禁用本地插件与 MCP，导致插件动态注册的模型列表消失。适配器在派发前先跑一次 `opencode models <provider> --verbose`，再把查到的模型元数据与合法 `variants` 通过 `OPENCODE_CONFIG_CONTENT` 注入纯模式会话。
 
@@ -157,6 +157,7 @@ trust-but-verify/
 | `grok` | 正式 | `--permission-mode plan --disable-web-search --no-subagents --no-memory --tools read_file,grep,list_dir --deny MCPTool` | 1–4 |
 | `kimi` | 正式（慢速审查端） | 冷审注入 `--agent-file` 禁用写/shell/联网/子代理工具（`-S` 追问受限于 Kimi CLI 参数互斥，沿用该会话原有配置） | 1–2 |
 | `codebuddy` | 实验性 | 指定 `Read,Grep,Glob`，用 `dontAsk` 拒绝未授权操作，隔离 MCP，只加载用户级配置。仅在点名或配置偏好时选用。 | 1–4 |
+| [`traecli`](https://docs.trae.cn/cli_non-interactive-execution) | 实验性 | `exec` 初审和 `exec resume` 追问都使用 `--sandbox read-only` 和 `--ask-for-approval never`。仅在点名或配置偏好时选用。沿用 CLI 登录状态，无需启动桌面端。 | 1–4 |
 | `mcode`（`minimax`） | 实验性 | 仅提示词约束 + 事后 SHA-256 零写入基线校验（无法事前拦截写操作） | 1–4 |
 
 ## 可选本机配置

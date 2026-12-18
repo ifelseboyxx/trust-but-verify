@@ -7,6 +7,7 @@
 1. **External Reviewer CLIs invoked**:
    - Official adapters: `codex`, `claude`, `opencode`, `agy`, `grok`, `kimi`.
    - Experimental `codebuddy` restricts built-in tools to `Read`, `Grep` and `Glob` for each invocation. The runner rejects reported permission denials and tool calls outside that set. The startup catalog can list additional tools.
+   - Experimental `traecli` requires the CLI to report a read-only sandbox and approval policy `never` on both initial and resumed turns. The runner disables hooks, plugins, subagents, automatic skill MCP installation and web search. It skips user configuration and execution rules, passes the selected model and effort explicitly when known, and accepts only the final message file as evidence.
    - Experimental `mcode` (prompt-only read-only guard upfront; cannot block writes before execution).
    - Each Reviewer runs with whatever authentication or credentials you already configured for that CLI on your machine; `trust-but-verify` stores zero API keys.
    - Before spawning child processes, the runner strips unrelated cloud and deploy tokens (all `AWS_*` variables, `GITHUB_TOKEN`, `GH_TOKEN`, `GITLAB_TOKEN`, `NPM_TOKEN`, `PYPI_TOKEN`, `DOCKER_PASSWORD`), dangerous Git override variables (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_EXTERNAL_DIFF`, `GIT_EXEC_PATH`, `GIT_CONFIG_PARAMETERS`, `GIT_SSH*`, etc.), plus peer single-vendor provider keys. As a multi-provider router, `opencode` keeps provider API keys while still dropping cloud, deploy, and dangerous Git override variables.

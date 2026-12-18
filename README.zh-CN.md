@@ -22,7 +22,7 @@
 ## 解决什么问题
 
 - **按任务选择审查重点**。可直接点名 [18 个透镜](docs/lenses.zh-CN.md)，也可以让宿主根据代码、设计、产品体验或工程复盘自动选择。
-- **独立审查**。可选 `codex`、`claude`、`opencode`、`agy`、`grok`、`kimi`、`codebuddy`、`mcode`。多端重复发现按根因合并，保留来源。
+- **独立审查**。可选 `codex`、`claude`、`opencode`、`agy`、`grok`、`kimi`、`codebuddy`、`traecli`、`mcode`。多端重复发现按根因合并，保留来源。
 - **前后快照零写入门禁**：纯 Python 3.9+ 标准库执行器在审查前后比对 Git `HEAD`、`status`、暂存与未暂存 diff、`show-ref` 及未跟踪文件 SHA-256 快照；只要结束时出现差异，立刻以退出码 `3` 硬停。
 - **区分已核实和待核实的问题**。宿主核查所有 `P0`、`P1` 及核心逻辑、安全和架构指控，给出证伪依据，把证据不足的判断标为 `Inconclusive`。只有 `Host-Verified` 缺陷计入统计和获授权的修复范围。
 
@@ -54,36 +54,32 @@ claude plugin install trust-but-verify@trust-but-verify
 /trust-but-verify 用 first-principles 和 adversarial 审查 docs/rfc-auth.md
 /trust-but-verify 用 codex 和 claude 深度审查安全性和涟漪效应
 /trust-but-verify 用 codebuddy 的默认模型审查当前改动
+/trust-but-verify 用 traecli 本机配置的模型审查当前改动
 /trust-but-verify 只用 app-ui 审查从系统设置返回后，相机权限变化和扫描页恢复逻辑
 /trust-but-verify 用 web-performance 核查“手机端结账页加载更快了”这条结论，区分实验室数据和真实用户数据
 ```
 
 如果嵌套沙箱阻止执行 shell 命令，Codex 仍会用你指定的模型和推理档位审查补丁、执行器自动摘录并标注行号的源码和宿主补充的证据。报告会注明哪些内容未能核实。如果 Codex 调用失败，宿主会报告失败，只有你明确允许时才改为本地审查。
 
-报告片段示例（英文状态标记在任何语言下保持原样，方便检索）：
+无需启动 TRAE 桌面端。登录 [TRAE CLI](https://docs.trae.cn/cli_get-started-with-trae-cli) 后，点名 `traecli` 即可。除非在请求或[审查端配置](docs/architecture.zh-CN.md)中指定模型，`traecli` 和 `codebuddy` 各自使用本机默认模型。工作区没有变化时，可以在同一对话中直接追问。
+
+### 审查与追问示例
+
+示例文件的文档字符串规定，年满 21 岁即可申请。实现却使用了 `age > 21`。下面节选自一次 TRAE CLI 审查。
 
 ```markdown
-## 审查来源（Provenance）
-| 审核员 | 版本 | Session ID | 模型 / 档位 | 核心方向（透镜） | 耗时 / 步数·工具 / 用量 |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| `codex` | `OpenAI Codex v0.176.0` | `0199-abc` | `example-codex (parsed) · high (parsed)` | 代码、安全与涟漪审查（`code-review`, `security`, `ripple`） | `48.2s / - / -` |
+## 审查来源
+- 审查端：`traecli` · `code-review` · `cross-agent`
+- SHA-256 基线：CLEAN
 
-- **执行模式**：`cross-agent`
-- **零写入基线**：`CLEAN（git status、refs 与工作区 SHA-256 摘要均未变更）`
-
-## 核验后发现
-
-### F01 `[P1]` 读取 diff 附件前须拒绝软链接越界
-- **透镜 / 来源**：`security` · `codex`· **`Host-Verified`**
-
-## 待核实
-- `Inconclusive` · `ripple` · 重试是否会重复入账取决于服务端去重策略，需要核对接口契约。
-
-## 已证伪的外部指控
-| 来源 CLI | 透镜 | 外部指控 | 本地反证事实 |
-| :--- | :--- | :--- | :--- |
-| `codex` | `ripple` | `cleanup` 会删除 `/tmp` 下任意目录 | `session_store.py`（`is_safe_temp_dir`）强制校验 `trust-but-verify-*` 前缀与 `.trust-but-verify-owner.json` 归属标记 |
+### F01 [P2] 刚满 21 岁的申请人被误拒
+- Host-Verified · gate.py:1 规定年龄下限包含 21 岁。gate.py:4 中的 allowed(21) 却返回 False。
+- 验证方法：检查 20、21、22 岁的返回值是否依次为 False、True、True。
 ```
+
+**追问**　22 岁也会被拒绝吗？
+
+**回答**　不会。`gate.py:4` 中的 `22 > 21` 成立，只有刚好 21 岁时判断出错。
 
 ## 深入了解
 

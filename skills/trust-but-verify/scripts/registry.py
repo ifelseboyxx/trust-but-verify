@@ -56,6 +56,7 @@ PROFILES: dict[str, CliProfile] = {
     "grok": CliProfile("grok", extra_bins=("~/.grok/bin/grok",)),
     "kimi": CliProfile("kimi", slow_reviewer=True),
     "codebuddy": CliProfile("codebuddy", experimental=True, extra_bins=("~/.local/bin/codebuddy",)),
+    "traecli": CliProfile("traecli", experimental=True, extra_bins=("~/.local/bin/traecli",)),
     "mcode": CliProfile("mcode", experimental=True, extra_bins=("~/.minimax-code/bin/mcode",)),
 }
 
@@ -431,8 +432,11 @@ def probe_local_cli(cli: str, *, offline: bool = False, cfg: dict[str, Any] | No
     local_model, local_effort = "", ""
     available_models: list[str] = []
 
-    if name == "codex":
-        data = _load_toml(Path.home() / ".codex" / "config.toml")
+    if name in ("codex", "traecli"):
+        path = Path.home() / ".codex" / "config.toml"
+        if name == "traecli":
+            path = Path(os.environ.get("TRAE_HOME") or "~/.trae").expanduser() / "traecli.toml"
+        data = _load_toml(path)
         local_model = str(data.get("model") or "")
         local_effort = str(data.get("model_reasoning_effort") or "")
     elif name in ("claude", "codebuddy"):

@@ -139,9 +139,9 @@
   <text x="570" y="378" class="hero-val">Hashes pre/post; exit 3 if mutated</text>
   <circle cx="494" cy="405" r="2.8" fill="#5b46f6"/>
   <text x="504" y="409" class="hero-key">0 lock-in</text>
-  <text x="570" y="409" class="hero-val">No hardcoded models; optional config</text>
+  <text x="570" y="409" class="hero-val">Uses your CLI model by default</text>
   <line x1="488" y1="436" x2="788" y2="436" stroke="#e4defe" stroke-width="1"/>
-  <text x="638.0" y="456" text-anchor="middle" class="hero-hosts">Claude · Codex · Cursor · agy · OpenCode · Kimi · Grok</text>
+  <text x="638.0" y="456" text-anchor="middle" class="hero-hosts">Hosts · Claude Code, Codex and other skill clients</text>
   <text x="638.0" y="496" text-anchor="middle" class="cmd-line">npx skills add ifelseboyxx/trust-but-verify</text>
   <text x="638.0" y="516" text-anchor="middle" class="top-sub">Zero dependencies · Auto-routed by task or named explicitly</text>
 
@@ -161,12 +161,12 @@
   <text x="944" y="205" class="pill-sub">Composes live local upstream skills with full zero-write checks</text>
   <rect x="914" y="258" width="390" height="52" rx="10" fill="#ffffff" stroke="#d8dee9" stroke-width="1.2"/>
   <circle cx="932" cy="277" r="3.6" fill="#5b46f6"/>
-  <text x="944" y="281" class="pill-title">8 external read-only CLIs in parallel</text>
+  <text x="944" y="281" class="pill-title">Choose from 9 Reviewer CLIs</text>
   <text x="1290" y="280.5" text-anchor="end" class="pill-tag">cross-agent</text>
-  <text x="944" y="299" class="pill-sub">codex · claude · opencode · agy · grok · kimi · codebuddy · mcode</text>
+  <text x="944" y="299" class="pill-sub" textLength="338" lengthAdjust="spacingAndGlyphs">codex, claude, opencode, agy, grok, kimi, codebuddy, traecli, mcode</text>
   <rect x="914" y="322" width="390" height="52" rx="10" fill="#ffffff" stroke="#d8dee9" stroke-width="1.2"/>
   <circle cx="932" cy="341" r="3.6" fill="#5b46f6"/>
-  <text x="944" y="345" class="pill-title">Anti-same-source Cold review &amp; Follow-up</text>
+  <text x="944" y="345" class="pill-title">Independent review and follow-up</text>
   <text x="1290" y="344.5" text-anchor="end" class="pill-tag">Session ID</text>
   <text x="944" y="363" class="pill-sub">Prefer another CLI. Follow up on a matching workspace digest.</text>
   <rect x="914" y="416" width="390" height="52" rx="10" fill="#ffffff" stroke="#d8dee9" stroke-width="1.2"/>

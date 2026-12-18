@@ -21,7 +21,7 @@ Codex can only assess the supplied evidence in this mode. The Host reports any c
    The Host agent owns semantic judgment. It infers review scope, picks Local vs Multi-Agent mode, routes across 18 Lenses, reads locally installed upstream skills live, and writes scoped Briefs. After execution, it verifies claims against local source and writes the final report in your **Output language**.
 2. **Layer 2: Deterministic Python Runner (`scripts/*.py`, pure Python 3.9+ stdlib)**
    Each runner module stays within 500 lines. `probe` checks CLI capabilities and resolves names to candidate models. `prepare` captures a SHA-256 baseline and optionally generates a patch. `run` dispatches isolated Batches in parallel, parses bounded output and verifies the baseline. `status` reports live startup confirmation and progress snapshots. `cancel` stops a selected Batch. `verify` checks the baseline after local reviews. `cleanup` removes owner-marked temporary directories.
-3. **Layer 3: Review Execution Plane (Local Mode or 8 External Reviewer CLIs)**
+3. **Layer 3: Review Execution Plane (Local Mode or 9 External Reviewer CLIs)**
    When a nested sandbox blocks Codex shell commands, the runner generates up to 96 KiB of numbered excerpts from patch hunks and `targets`, using symbol matches to find possible definitions, callers and tests. The Host checks matches and adds relevant Git or PR evidence.
 
 ## Six-Step Lifecycle
@@ -99,7 +99,7 @@ trust-but-verify/
 │   ├── SKILL.md                  # 6-step Host agent control plane
 │   ├── agents/openai.yaml        # Codex UI metadata & manual-invocation policy
 │   ├── references/               # Loaded on demand per branch/lens
-│   │   ├── cli-adapters.md       # 8 Reviewer capabilities, depth mapping, config, jobs.json schema
+│   │   ├── cli-adapters.md       # Reviewer capabilities, depth mapping, config, jobs.json schema
 │   │   ├── report-format.md      # Cold review Brief, Follow-up Brief, Final Report schema
 │   │   ├── lenses-upstream.md    # Core Engineering (4 lenses: live local skills + offline baselines)
 │   │   ├── lenses-critique.md    # Critical Thinking (7 lenses)
@@ -113,7 +113,7 @@ trust-but-verify/
 │       ├── session_store.py      # Repo-outside workdirs, strict baseline binding & race-free cleanup
 │       ├── baseline_gate.py      # SHA-256 Git/non-Git workspace snapshots (tracked, untracked, empty dirs)
 │       ├── workspace.py          # Filtered diff.patch (incl. 0-commit HEAD) and hardened git commands
-│       ├── registry.py           # 8 CLI profiles, depth/effort clamping, read-only local probe
+│       ├── registry.py           # CLI profiles, depth/effort clamping, read-only local probe
 │       ├── user_config.py        # Atomic ~/.config/trust-but-verify/config.json loader
 │       ├── process_exec.py       # Bounded subprocess capture/streaming, killpg, token scrubbing
 │       ├── stream_filters.py     # Per-CLI JSONL stream line strippers for bounded log capture
@@ -122,7 +122,7 @@ trust-but-verify/
 │       ├── progress.py           # Background startup confirmation and progress snapshots
 │       ├── dispatch.py           # Parallel dispatch, cancellation, reruns and coverage
 │       ├── evidence.py           # Bounded numbered source excerpts
-│       ├── codex_adapter.py      # Codex sandbox and evidence delivery
+│       ├── exec_adapter.py       # Codex and TRAE CLI sandboxes and final messages
 │       ├── grok_adapter.py       # Grok read-only tools and stop reasons
 │       ├── models.py             # OpenCode discovery and candidate matching
 │       ├── opencode_adapter.py   # opencode --pure + models --verbose passthrough + 420s salvage
@@ -157,6 +157,7 @@ trust-but-verify/
 | `grok` | Official | `--permission-mode plan --disable-web-search --no-subagents --no-memory --tools read_file,grep,list_dir --deny MCPTool` | 1–4 |
 | `kimi` | Official (**Slow reviewer**) | Cold-review `--agent-file` disabling write/shell/web/subagent tools (`-S` Follow-up inherits the session profile because Kimi CLI forbids combining `--agent-file` and `-S`) | 1–2 |
 | `codebuddy` | Experimental | Restricts tools to `Read,Grep,Glob` with `dontAsk`, strict MCP isolation and user settings only. Select by name or configured preference. | 1–4 |
+| [`traecli`](https://docs.trae.cn/cli_non-interactive-execution) | Experimental | Runs `exec` and `exec resume` with `--sandbox read-only` and `--ask-for-approval never`. Select by name or configured preference. Uses the CLI login without the desktop app. | 1–4 |
 | `mcode` (`minimax`) | Experimental | Prompt guard + post-run SHA-256 Zero-write baseline only (cannot block writes upfront) | 1–4 |
 
 ## Optional Local Config

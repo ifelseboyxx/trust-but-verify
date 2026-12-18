@@ -67,7 +67,7 @@ if args[0] == "--version":
     sys.exit(0)
 prompt = sys.stdin.read()
 assert "shell_tool" in args and "danger-full-access" not in args
-assert args[args.index("-m") + 1] == "review-model" and 'model_reasoning_effort="high"' in args
+assert (args[3:7] if args[1] == "resume" else args[5:9]) == ["-m", "review-model", "-c", 'model_reasoning_effort="high"']
 if args[1] == "resume":
     assert args[2] == "session1" and 'sandbox_mode="read-only"' in args
     assert "Check F01 again" in prompt
