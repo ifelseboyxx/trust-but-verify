@@ -161,9 +161,9 @@
   <text x="944" y="205" class="pill-sub">同样实时组合本机上游 Skill，并执行完整 SHA-256 零写入校验</text>
   <rect x="914" y="258" width="390" height="52" rx="10" fill="#ffffff" stroke="#d8dee9" stroke-width="1.2"/>
   <circle cx="932" cy="277" r="3.6" fill="#5b46f6"/>
-  <text x="944" y="281" class="pill-title">8 个外部只读 CLI 并行调度</text>
+  <text x="944" y="281" class="pill-title">9 个外部只读 CLI 并行调度</text>
   <text x="1290" y="280.5" text-anchor="end" class="pill-tag">cross-agent</text>
-  <text x="944" y="299" class="pill-sub">codex, claude, opencode, agy, grok, kimi, codebuddy, mcode</text>
+  <text x="944" y="299" class="pill-sub">codex, claude, opencode, agy, grok, kimi, codebuddy, traecli, mcode</text>
   <rect x="914" y="322" width="390" height="52" rx="10" fill="#ffffff" stroke="#d8dee9" stroke-width="1.2"/>
   <circle cx="932" cy="341" r="3.6" fill="#5b46f6"/>
   <text x="944" y="345" class="pill-title">反同源跨模型冷审与追问</text>

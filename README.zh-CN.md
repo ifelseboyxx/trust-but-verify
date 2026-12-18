@@ -22,7 +22,7 @@
 ## 解决什么问题
 
 - **按任务选择审查重点**。可直接点名 [18 个透镜](docs/lenses.zh-CN.md)，也可以让宿主根据代码、设计、产品体验或工程复盘自动选择。
-- **独立审查**。可选 `codex`、`claude`、`opencode`、`agy`、`grok`、`kimi`、`codebuddy`、`mcode`。多端重复发现按根因合并，保留来源。
+- **独立审查**。可选 `codex`、`claude`、`opencode`、`agy`、`grok`、`kimi`、`codebuddy`、`traecli`、`mcode`。多端重复发现按根因合并，保留来源。
 - **前后快照零写入门禁**：纯 Python 3.9+ 标准库执行器在审查前后比对 Git `HEAD`、`status`、暂存与未暂存 diff、`show-ref` 及未跟踪文件 SHA-256 快照；只要结束时出现差异，立刻以退出码 `3` 硬停。
 - **区分已核实和待核实的问题**。宿主核查所有 `P0`、`P1` 及核心逻辑、安全和架构指控，给出证伪依据，把证据不足的判断标为 `Inconclusive`。只有 `Host-Verified` 缺陷计入统计和获授权的修复范围。
 
@@ -54,6 +54,7 @@ claude plugin install trust-but-verify@trust-but-verify
 /trust-but-verify 用 first-principles 和 adversarial 审查 docs/rfc-auth.md
 /trust-but-verify 用 codex 和 claude 深度审查安全性和涟漪效应
 /trust-but-verify 用 codebuddy 的默认模型审查当前改动
+/trust-but-verify 用 traecli 本机配置的模型审查当前改动
 /trust-but-verify 只用 app-ui 审查从系统设置返回后，相机权限变化和扫描页恢复逻辑
 /trust-but-verify 用 web-performance 核查“手机端结账页加载更快了”这条结论，区分实验室数据和真实用户数据
 ```

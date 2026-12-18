@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-18
+
+### Added
+
+- Experimental `traecli` Reviewer for read-only reviews and session Follow-ups through TRAE CLI without the desktop app. Select it by name or configured preference. Rename any existing `traecli` alias before upgrading to keep the optional config valid. The name `trae` remains available for aliases.
+
 ## [0.5.0] - 2026-12-18
 
 ### Added

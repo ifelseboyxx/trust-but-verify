@@ -2,7 +2,7 @@
 """Deterministic orchestrator for trust-but-verify read-only multi-CLI lens reviews.
 
 Subcommands:
-  probe   --cli codex,claude,opencode,agy,grok,kimi,codebuddy,mcode [--offline]
+  probe   --cli codex,claude,opencode,agy,grok,kimi,codebuddy,traecli,mcode [--offline]
   prepare --repo <path> [--diff HEAD|BRANCH|<range>] [--paths p1,p2] [--keep-build] [--work-dir <dir>]
   run     --repo <path> --jobs <jobs.json> --work-dir <dir> [--keep-workdir] [--out <json>] [--only <id>[,<id>...]]
   status  --work-dir <dir> [--wait <seconds>] [--since <revision>]

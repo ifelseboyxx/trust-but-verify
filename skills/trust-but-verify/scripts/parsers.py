@@ -125,32 +125,35 @@ def extract_json_object(text: str) -> dict[str, Any]:
     return last_obj
 
 
-def parse_codex_output(exit_code: int, timed_out: bool, stderr_text: str, out_md_text: str) -> dict[str, Any]:
+def parse_exec_output(cli: str, exit_code: int, timed_out: bool, stderr_text: str, out_md_text: str) -> dict[str, Any]:
     clean_err = strip_ansi(stderr_text)
-    version_m = re.search(r"^(OpenAI Codex v\S+)", clean_err, re.MULTILINE)
-    sid_m = re.search(r"^session id:\s*(\S+)", clean_err, re.MULTILINE)
-    model_m = re.search(r"^model:\s*(\S+)", clean_err, re.MULTILINE)
-    effort_m = re.search(r"^reasoning effort:\s*(\S+)", clean_err, re.MULTILINE)
-    sandbox_m = re.search(r"^sandbox:\s*(.+)$", clean_err, re.MULTILINE)
+    # TRAE echoes the prompt and tool output after its startup banner.
+    metadata = clean_err
+    if cli == "traecli":
+        banner = re.search(r"^TRAE CLI v\S+\n--------\n.*?^--------$", clean_err, re.MULTILINE | re.DOTALL)
+        metadata = banner.group() if banner else ""
+    version_m = re.search(r"^((?:OpenAI Codex|TRAE CLI) v\S+)", metadata, re.MULTILINE)
+    sid_m = re.search(r"^session id:\s*(\S+)", metadata, re.MULTILINE)
+    model_m = re.search(r"^model:[ \t]*(.+)$", metadata, re.MULTILINE)
+    effort_m = re.search(r"^reasoning effort:\s*(\S+)", metadata, re.MULTILINE)
+    sandbox_m = re.search(r"^sandbox:\s*(.+)$", metadata, re.MULTILINE)
 
     report = out_md_text.strip()
     sandbox_blocked = bool((exit_code != 0 or not report) and CODEX_SANDBOX_INIT_RE.search(clean_err))
 
     if timed_out:
         status = "timeout_partial" if report else "timeout"
-    elif exit_code == 0 and report and not sandbox_blocked:
-        status = "success"
     else:
-        status = "failed"
+        status = "success" if exit_code == 0 and report and not sandbox_blocked else "failed"
 
     anomalies: list[str] = []
     if sandbox_blocked:
-        anomalies.append("codex sandbox initialization blocked or produced no output")
+        anomalies.append(f"{cli} sandbox initialization blocked or produced no output")
     if timed_out:
         suffix = " (preserved partial -o report)" if report else " (no report output)"
-        anomalies.append("codex reached wall-clock timeout" + suffix)
+        anomalies.append(f"{cli} reached wall-clock timeout" + suffix)
     elif exit_code != 0 and status == "failed":
-        anomalies.append(f"codex exited with code {exit_code}")
+        anomalies.append(f"{cli} exited with code {exit_code}")
 
     result = {
         "status": status,
@@ -162,7 +165,11 @@ def parse_codex_output(exit_code: int, timed_out: bool, stderr_text: str, out_md
         "report": report,
         "anomalies": anomalies,
     }
-    if sandbox_blocked and status == "failed" and not report:
+    restricted = result["sandbox"] == "read-only" and "approval: never" in metadata.splitlines()
+    if cli == "traecli" and report and not restricted:
+        result["status"] = "failed"
+        anomalies.append("traecli did not confirm --sandbox read-only and --ask-for-approval never")
+    if cli == "codex" and sandbox_blocked and status == "failed" and not report:
         result["nested_sandbox_blocked"] = True
     return result
 

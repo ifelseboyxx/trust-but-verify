@@ -318,7 +318,7 @@ No findings
             (1, False, "Review landlock support\nERROR: Unknown model", ""),
         ):
             with self.subTest(rc=rc, stderr=stderr, report=report):
-                result = parsers.parse_codex_output(rc, timed_out, stderr, report)
+                result = parsers.parse_exec_output("codex", rc, timed_out, stderr, report)
                 self.assertNotIn("nested_sandbox_blocked", result)
 
     def test_codex_sandbox_initialization_errors(self) -> None:
@@ -329,7 +329,7 @@ No findings
             "Seatbelt initialization failed",
         ):
             with self.subTest(diagnostic=diagnostic):
-                result = parsers.parse_codex_output(1, False, diagnostic, "")
+                result = parsers.parse_exec_output("codex", 1, False, diagnostic, "")
                 self.assertIs(result.get("nested_sandbox_blocked"), True)
 
     def test_parse_codex_and_claude_streams(self) -> None:
@@ -340,13 +340,14 @@ No findings
             "sandbox: read-only\n"
             "reasoning effort: high\n"
         )
-        ok = parsers.parse_codex_output(0, False, stderr, "### Lens: code-review\nNo findings")
+        ok = parsers.parse_exec_output("codex", 0, False, stderr, "### Lens: code-review\nNo findings")
         self.assertEqual(ok["status"], "success")
         self.assertEqual(ok["session_id"], "0199-abc")
         self.assertEqual(ok["model"], "example-codex")
 
         # Self-review mentioning sandbox error with exit_code=0 stays success.
-        self_rev = parsers.parse_codex_output(
+        self_rev = parsers.parse_exec_output(
+            "codex",
             0,
             False,
             stderr + "sandbox_apply: Operation not permitted in diff snippet\n",
@@ -354,7 +355,7 @@ No findings
         )
         self.assertEqual(self_rev["status"], "success")
         self.assertNotIn("nested_sandbox_blocked", self_rev)
-        self.assertEqual(parsers.parse_codex_output(124, True, stderr, "partial")["status"], "timeout_partial")
+        self.assertEqual(parsers.parse_exec_output("codex", 124, True, stderr, "partial")["status"], "timeout_partial")
 
         with tempfile.TemporaryDirectory() as tmp:
             stream = Path(tmp) / "claude.jsonl"
