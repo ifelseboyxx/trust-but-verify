@@ -5,13 +5,13 @@
     "url": "https://github.com/ifelseboyxx"
   },
   "metadata": {
-    "description": "Strictly read-only 16-lens code review skill with SHA-256 Zero-write baseline verification; works single-agent out of the box and offers optional multi-CLI cross-verification."
+    "description": "Strictly read-only 18-lens code review skill with SHA-256 Zero-write baseline verification; works single-agent out of the box and offers optional multi-CLI cross-verification."
   },
   "plugins": [
     {
       "name": "trust-but-verify",
       "source": "./",
-      "description": "Read-only 16-lens code review skill with SHA-256 zero-write verification, single-agent local mode, and multi-agent cross-CLI verification with Host-grounding.",
+      "description": "Read-only 18-lens code review skill with SHA-256 zero-write verification, single-agent local mode, and multi-agent cross-CLI verification with Host-grounding.",
       "category": "development"
     }
   ]

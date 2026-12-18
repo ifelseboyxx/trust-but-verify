@@ -1,8 +1,9 @@
-"""Offline adapter tests for codex, claude, grok, agy, mcode, and kimi using mock CLI binaries."""
+"""Offline adapter tests for codex, claude, codebuddy, grok, agy, mcode, and kimi using mock CLI binaries."""
 
 from __future__ import annotations
 
 import json
+import os
 import stat
 import subprocess
 import sys
@@ -17,6 +18,7 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import adapters
+import dispatch
 
 
 def _write_exec(path: Path, body: str) -> Path:
@@ -207,6 +209,10 @@ print(json.dumps({{"session_id": "gk-42", "result": "### Lens: ripple\\nInspecte
                 self.assertEqual(cl_res["model"], "claude-parsed")
                 self.assertEqual(cl_res["model_source"], "parsed")
                 cl_args = json.loads(claude_log.read_text(encoding="utf-8"))
+                cl_dir = Path(cl_args[cl_args.index("--add-dir") + 1])
+                self.assertEqual(cl_dir.parent, work)
+                self.assertEqual(list(cl_dir.iterdir()), [cl_dir / "brief.md"])
+                self.assertIn(str(cl_dir / "brief.md"), cl_args[cl_args.index("-p") + 1])
                 self.assertNotIn("diff.patch", " ".join(cl_args))
                 self.assertIn("--tools", cl_args)
                 self.assertEqual(cl_args[cl_args.index("--tools") + 1], "Read,Grep,Glob")
@@ -228,6 +234,141 @@ print(json.dumps({{"session_id": "gk-42", "result": "### Lens: ripple\\nInspecte
                 gk_args = json.loads(grok_log.read_text(encoding="utf-8"))
                 self.assertNotIn("-m", gk_args)
                 self.assertNotIn("--reasoning-effort", gk_args)
+
+    def test_codebuddy_probe_review_and_follow_up(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "settings.json").write_text('{"model":"local-model","reasoningEffort":"max"}', encoding="utf-8")
+            brief = root / "brief.md"
+            diff = root / "changes.patch"
+            diff.write_text("+sample", encoding="utf-8")
+            brief.write_text(f"Review sample.py using {diff}", encoding="utf-8")
+            (root / "brief-other.md").write_text("peer only", encoding="utf-8")
+            args_path = root / "args.json"
+            _write_exec(
+                root / "codebuddy",
+                f"""
+import json, os, pathlib, sys
+args = sys.argv[1:]
+if args == ["--version"]:
+    print("2.191.3"); sys.exit(0)
+assert "ANTHROPIC_API_KEY" not in os.environ
+assert os.environ.get("CODEBUDDY_AUTH_TOKEN") == "sample"
+pathlib.Path({str(args_path)!r}).write_text(json.dumps(args), encoding="utf-8")
+print(json.dumps({{"type": "system", "session_id": "cb-1", "model": "actual", "tools": ["Read", "Write"]}}))
+tool = os.environ["SAMPLE_TOOL"]
+print(json.dumps({{"type": "assistant", "message": {{"content": [
+    {{"type": "tool_use", "name": tool, "input": "private payload"}}
+]}}}}))
+print(json.dumps({{
+    "type": "result", "is_error": False, "permission_denials": ["private payload"] if tool == "Grep" else [],
+    "result": "See sample.py:3" if "--resume" in args else "### Lens: ripple\\nInspected scope: sample.py\\nNo findings",
+}}))
+""",
+            )
+            env = {
+                "PATH": str(root) + os.pathsep + os.environ["PATH"],
+                "CODEBUDDY_CONFIG_DIR": tmp,
+                "ANTHROPIC_API_KEY": "peer",
+                "CODEBUDDY_AUTH_TOKEN": "sample",
+                "CODEBUDDY_API_KEY": "sample",
+                "SAMPLE_TOOL": "Read",
+            }
+            with mock.patch.dict(os.environ, env):
+                probe = adapters.registry.probe_local_cli("codebuddy", offline=True)
+                self.assertTrue(probe["installed"])
+                self.assertEqual(probe["local_config_model"], "local-model")
+                self.assertEqual(probe["local_config_effort"], "max")
+                peer = adapters.pexec.build_child_env(target_cli="claude")
+                self.assertNotIn("CODEBUDDY_AUTH_TOKEN", peer)
+                self.assertNotIn("CODEBUDDY_API_KEY", peer)
+                req = adapters.AdapterRequest(
+                    job_id="cb",
+                    cli="codebuddy",
+                    repo_root=root,
+                    work_dir=root,
+                    brief_path=brief,
+                    diff_path=diff,
+                    lenses=["ripple"],
+                )
+                cold = adapters.run_adapter(req, cfg={})
+                self.assertEqual(cold["status"], "success")
+                self.assertEqual((cold["model"], cold["model_source"]), ("actual", "parsed"))
+                self.assertEqual((cold["effort"], cold["effort_source"]), ("max", "local config"))
+                self.assertEqual(cold["session_id"], "cb-1")
+                args = json.loads(args_path.read_text(encoding="utf-8"))
+                self.assertNotIn("--model", args)
+                self.assertNotIn("--effort", args)
+                batch = Path(args[args.index("--add-dir") + 1])
+                self.assertEqual(batch.parent, root)
+                self.assertEqual({f.name for f in batch.iterdir()}, {"brief.md", "diff.patch"})
+                self.assertIn(str(batch / "brief.md"), args[-1])
+                self.assertIn(str(batch / "diff.patch"), args[-1])
+                self.assertEqual((batch / "diff.patch").read_bytes(), diff.read_bytes())
+                self.assertNotIn(str(diff), (batch / "brief.md").read_text(encoding="utf-8"))
+                req.cli = "second"
+                req.depth = "deep"
+                req.resume_session = cold["session_id"]
+                req.followup_text = "--explain the boundary"
+                follow = adapters.run_adapter(req, cfg={"aliases": {"second": "codebuddy:other"}})
+                self.assertEqual((follow["status"], follow["cli"]), ("success", "codebuddy"))
+                follow_args = json.loads(args_path.read_text(encoding="utf-8"))
+                self.assertNotIn("--add-dir", follow_args)
+                self.assertEqual(follow_args[-2:], ["--", req.followup_text])
+                self.assertEqual(follow_args[follow_args.index("--resume") + 1], "cb-1")
+                self.assertEqual(follow_args[follow_args.index("--model") + 1], "other")
+                self.assertEqual(follow_args[follow_args.index("--effort") + 1], "xhigh")
+                for flags in (args, follow_args):
+                    self.assertEqual(flags[flags.index("--tools") + 1], "Read,Grep,Glob")
+                    self.assertEqual(flags[flags.index("--permission-mode") + 1], "dontAsk")
+                    self.assertEqual(flags[flags.index("--setting-sources") + 1], "user")
+                    self.assertIn("--strict-mcp-config", flags)
+                    settings = json.loads(flags[flags.index("--settings") + 1])
+                    self.assertEqual(settings["permissions"]["allow"], ["Read", "Grep", "Glob"])
+                    self.assertTrue(settings["disableAllHooks"])
+                for tool in ("Grep", "Write"):
+                    os.environ["SAMPLE_TOOL"] = tool
+                    rejected = adapters.run_adapter(req, cfg={"aliases": {"second": "codebuddy:other"}})
+                    self.assertEqual(rejected["status"], "failed")
+                    self.assertIn("codebuddy", rejected["anomalies"][0])
+                    stream = (root / "codebuddy-stream-cb.jsonl").read_text(encoding="utf-8")
+                    self.assertNotIn("private payload", stream)
+
+    def test_truncated_stream_cannot_credit_a_report_before_a_denial(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            brief = root / "brief.md"
+            brief.write_text("Review sample.py", encoding="utf-8")
+            binary = _write_exec(
+                root / "mock-reviewer",
+                r"""
+import json, os, sys
+if sys.argv[1:] == ["--version"]:
+    print("fixture"); sys.exit(0)
+report = "### Lens: ripple\nInspected scope: sample.py:1\nNo findings"
+if "--agent-file" in sys.argv:
+    print(json.dumps({"role": "assistant", "content": report}))
+else:
+    print(json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": report}]}}))
+if os.environ["LIMIT"] == "total":
+    for _ in range(12):
+        print(json.dumps({"type": "system", "padding": "x" * 200}))
+print(json.dumps({"type": "result", "permission_denials": ["x" * (600 if os.environ["LIMIT"] == "line" else 1)]}))
+""",
+            )
+            with (
+                mock.patch("registry.resolve_binary", return_value=str(binary)),
+                mock.patch("process_exec.MAX_STREAM_LINE_BYTES", 512),
+                mock.patch("process_exec.MAX_STREAM_TOTAL_BYTES", 1024),
+            ):
+                for cli in ("codebuddy", "claude", "kimi"):
+                    req = adapters.AdapterRequest("cb", cli, root, root, brief_path=brief, lenses=["ripple"])
+                    for limit in ("line", "total"):
+                        with self.subTest(cli=cli, limit=limit), mock.patch.dict(os.environ, LIMIT=limit):
+                            result = adapters.run_adapter(req, cfg={}, local_defaults=("", "", None))
+                            self.assertIn("truncated", str(result["anomalies"]))
+                            self.assertEqual(dispatch.coverage([result])["ripple"]["complete"], [])
+                            self.assertEqual(result["status"], "failed")
 
     def test_agy_mcp_deny_display_effort_mcode_stdin_and_kimi_note(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -308,6 +449,8 @@ print(json.dumps({"role": "assistant", "content": "### Lens: code-review\\nInspe
                 agy_call = json.loads(agy_log.read_text(encoding="utf-8"))
                 self.assertNotIn("--effort", agy_call["args"])
                 self.assertIn("--mode", agy_call["args"])
+                granted = Path(agy_call["args"][agy_call["args"].index("--add-dir") + 1])
+                self.assertEqual(list(granted.iterdir()), [granted / "brief.md"])
                 self.assertIn("mcp(*)", agy_call["settings"]["permissions"]["deny"])
 
                 km_res = adapters.run_adapter(

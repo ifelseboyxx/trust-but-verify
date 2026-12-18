@@ -47,15 +47,7 @@ def run_agy(
         settings_path, json.dumps(settings, ensure_ascii=False, indent=2), root_dir=req.work_dir
     )
 
-    diff_hint = f"Read {req.diff_path} first, " if req.diff_path else ""
-    prompt = (
-        req.followup_text
-        if req.resume_session
-        else (
-            f"Follow the read-only review Brief at {req.brief_path}. {diff_hint}"
-            "make zero modifications, and follow the Output language specified in the Brief."
-        )
-    )
+    prompt, grants = req.prompt_with_attachments()
     cmd = [
         binary,
         "-p",
@@ -63,8 +55,7 @@ def run_agy(
         "--mode",
         "plan",
         "--disable-slash-commands",
-        "--add-dir",
-        str(req.work_dir),
+        *grants,
         "--settings",
         str(settings_path),
         "--print-timeout",
@@ -129,24 +120,17 @@ def run_kimi(
 ) -> dict[str, Any]:
     del local_model, rev_cfg
     stream_path = req.work_dir / f"kimi-stream-{req.job_id}.jsonl"
+    prompt, grants = req.prompt_with_attachments()
     if req.resume_session:
-        # Kimi CLI forbids combining --agent-file with -S/--session; follow-ups inherit the Cold-review agent profile.
+        # Kimi CLI forbids combining --agent-file with -S/--session.
         cmd = [binary, "-S", req.resume_session]
-        if resolved_model:
-            cmd += ["-m", resolved_model]
-        cmd += ["-p", req.followup_text, "--output-format", "stream-json"]
     else:
         agent_md = req.work_dir / f"kimi-agent-{req.job_id}.md"
         session_store.write_safe_text(agent_md, registry.KIMI_AGENT_MD, root_dir=req.work_dir)
-        diff_hint = f"Read {req.diff_path} first, " if req.diff_path else ""
-        prompt = (
-            f"Follow the read-only review Brief at {req.brief_path}. {diff_hint}"
-            "make zero modifications, and follow the Output language specified in the Brief."
-        )
         cmd = [binary, "--agent-file", str(agent_md)]
-        if resolved_model:
-            cmd += ["-m", resolved_model]
-        cmd += ["--add-dir", str(req.work_dir), "-p", prompt, "--output-format", "stream-json"]
+    if resolved_model:
+        cmd += ["-m", resolved_model]
+    cmd += [*grants, "-p", prompt, "--output-format", "stream-json"]
 
     stream_trunc: list[bool] = []
     rc, stderr, timed_out = pexec.run_stream_jsonl(
@@ -161,6 +145,7 @@ def run_kimi(
     )
     parsed = parsers.parse_kimi_stream(rc, timed_out, stream_path)
     if stream_trunc:
+        parsed["status"] = "failed"
         parsed["anomalies"].append("kimi stream exceeded byte budget and was truncated")
     pexec.append_stderr_anomaly(parsed, stderr)
     notes: list[str] = []

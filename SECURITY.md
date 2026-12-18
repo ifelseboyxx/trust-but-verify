@@ -6,7 +6,8 @@
 
 1. **External Reviewer CLIs invoked**:
    - Official adapters: `codex`, `claude`, `opencode`, `agy`, `grok`, `kimi`.
-   - Experimental adapter: `mcode` (prompt-only read-only guard upfront; cannot block writes before execution).
+   - Experimental `codebuddy` restricts built-in tools to `Read`, `Grep` and `Glob` for each invocation. The runner rejects reported permission denials and tool calls outside that set. The startup catalog can list additional tools.
+   - Experimental `mcode` (prompt-only read-only guard upfront; cannot block writes before execution).
    - Each Reviewer runs with whatever authentication or credentials you already configured for that CLI on your machine; `trust-but-verify` stores zero API keys.
    - Before spawning child processes, the runner strips unrelated cloud and deploy tokens (all `AWS_*` variables, `GITHUB_TOKEN`, `GH_TOKEN`, `GITLAB_TOKEN`, `NPM_TOKEN`, `PYPI_TOKEN`, `DOCKER_PASSWORD`), dangerous Git override variables (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_EXTERNAL_DIFF`, `GIT_EXEC_PATH`, `GIT_CONFIG_PARAMETERS`, `GIT_SSH*`, etc.), plus peer single-vendor provider keys. As a multi-provider router, `opencode` keeps provider API keys while still dropping cloud, deploy, and dangerous Git override variables.
    - To forward plugin-registered models into `opencode --pure`, the adapter runs `opencode models <provider> --verbose` without `--pure` ahead of dispatch; users who want zero plugin loading during discovery should pass static models configured directly in `opencode.json` or use `--offline` on `probe`.
@@ -18,6 +19,8 @@
    - CI tests the runner and mock adapters, not live third-party CLIs on your machine.
 4. **Workspace isolation**:
    - Temporary files (`diff.patch`, Briefs, `jobs.json`, stream logs, cancellation FIFOs and results checkpoints) live strictly outside `<repo_root>` under `$TMPDIR/trust-but-verify-*` with an ownership marker (`.trust-but-verify-owner.json`). `cleanup` refuses paths outside `$TMPDIR`, symlinks, nested directories, or unmarked folders.
+   - Claude, CodeBuddy, agy, Kimi and OpenCode receive a separate attachment directory for each Cold invocation. The runner grants access to the assigned Brief and optional patch only through this directory and adds no new directory grant on resume. Existing CLI permissions and session state remain under the CLI’s control.
+   - Claude, CodeBuddy, Kimi and OpenCode reject a round when the runner truncates its JSONL stream. Dropped events can hide a denial or error even when the visible report looks complete.
    - When Codex lacks shell access, the runner can send numbered working-tree excerpts and related source matches alongside the patch. It skips hidden paths, links, binary files and ignored files during Git discovery.
    - Git commands run with `--no-optional-locks`, `core.fsmonitor=false`, `--no-ext-diff`, `--no-textconv`, and stripped dangerous `GIT_*` override variables.
 

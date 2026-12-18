@@ -2,6 +2,8 @@
 
 Resolve each requested upstream Lens from standard local skill directories first. When a matching skill exists, read it live, strip write or interactive steps, and inject its review criteria into the Brief so external **Reviewers** apply that standard read-only. When absent, use the built-in offline baseline below and record `Lens Fallback` in the Final Report's Provenance section.
 
+For each selected Lens, include its **Shared checks** with either source. Apply them only to the named scenario. Record a missing decisive check as `Uncovered`.
+
 ## Standard Local Skill Resolution Order (First Match Wins)
 
 Check project-local skill directories first, then user-global standard directories:
@@ -18,6 +20,8 @@ Check project-local skill directories first, then user-global standard directori
 
 ## `code-review` — Dual-Axis Standards & Spec Review
 
+- **Shared checks** only for CLI contracts. Trace a successful invocation and a material failure through the caller. Compare flags, defaults, exit status and machine output with the documented contract. Check stdout separately from stderr, including progress messages. For each error, can the caller choose the correct recovery? Cite the producer and consumer, the triggering input and the observed or traced outcome.
+- For streamed or asynchronous CLI and API results, identify what proves completion for this run. Trace how the caller handles a failed or missing final status and a truncated stream after plausible output. Credit success only when the contract allows it. Cite the event and the caller's decision.
 - **Local skill path**: `code-review/SKILL.md` (e.g., Matt Pocock's `code-review` skill)
 - **Live trimming rule**: Extract the **Standards axis** (repository coding standards first + Fowler 12-smell baseline) and **Spec axis** (missing, out-of-scope, or misimplemented requirements). Require the Reviewer to emit `#### Standards` and `#### Spec` as separate sections with independent rankings.
 - **Built-in offline baseline**:
@@ -27,6 +31,7 @@ Check project-local skill directories first, then user-global standard directori
 
 ## `security` — Trust Boundaries, STRIDE, and Full-Stack Hardening
 
+- **Shared checks** for delegated reads. Compare the intended files or records with the effective grant for each worker or turn, including sibling inputs and reused sessions. Check independent access controls before claiming exposure. Distinguish an excessive grant from an observed read.
 - **Local skill path**: `security-and-hardening/SKILL.md`
 - **Live trimming rule**: Inject threat modeling (Trust Boundaries + STRIDE + Abuse Cases), boundary classification, and full-stack hardening controls; restrict output to strictly read-only vulnerability findings and positive hardening targets.
 - **Built-in offline baseline**:
@@ -35,6 +40,9 @@ Check project-local skill directories first, then user-global standard directori
 
 ## `web-ui` — Web Interface Guidelines Audit
 
+- **Shared checks** for Web UI. Check DOM semantics, browser history and URL state where affected. Inside a WebView, follow the page up to its handoff to the host. Check CSS and media queries such as `prefers-reduced-motion` where applicable.
+- Trace the affected task at the narrowest supported width with realistic extremes such as unbroken identifiers, translated labels, missing fields and large values. Check whether late data or fonts move an action under the pointer. Distinguish expected expansion from an unexpected shift and identify what displaced the element.
+- Follow keyboard entry, activation, dismissal and focus return as applicable. Check accessible names, roles and changing states. Cite the failing step, component and source or supplied trace. A still image cannot establish keyboard behavior, timing or screen reader announcements. Use `Pass` only for verified checks.
 - **Local skill path**: `web-design-guidelines/SKILL.md` **and** `web-design-guidelines/references/command.md` (e.g., Vercel's `web-design-guidelines`)
 - **Live trimming rule**: **Always read `references/command.md` as well** when present (it contains the full checklist). Require `file:line` findings per affected UI file.
 - **Built-in offline baseline**:

@@ -1,6 +1,24 @@
 # Comparing review quality
 
-This fixture tests two seeded contract violations and a clean control. Keep the answer key outside the reviewed directory.
+Keep answer keys outside the reviewed directory. For a new scenario, follow [Add a review case](../../docs/agents/review-maintenance.md#add-a-review-case).
+
+| Case | Decision under test |
+| --- | --- |
+| [Order processing](#protocol) | Compare defect recall and false positives across modes for `code-review` and `ripple`. |
+| [Host coverage](#offline-host-coverage-replay) | Recount supported `ripple` and `reframe` assignments after a structurally complete report. |
+| [Denied reads](cases/denied-read.md) | Separate process success from verified evidence in an `adversarial` review, including clean and missing-source variants. |
+| [Review flows and performance claims](cases/review-flows.md) | Check routing and evidence for native actions, CLI consumers, interrupted motion, web layout and Core Web Vitals. |
+| [Native, web and shared behavior](cases/app-ui.md) | Distinguish native callbacks from WebView page behavior and shared interactions. Verify permission changes on resume. |
+| [AI integrations and worker permissions](cases/ai-integrations.md) | Trace task completion, per-turn access scope, tool call IDs, vector indexing, playback and remote cancellation. |
+| [OpenCode tool loop](#opencode-tool-loop) | Recover missing sections using existing evidence and stop on ordinary permission denials. |
+
+## OpenCode tool loop
+
+The regression in [test_opencode_salvage.py](../test_opencode_salvage.py) replays the event stream and checks tool restrictions, preserved diagnoses and cases that must stop. Run it with `python3 -B -m unittest discover -s tests -p test_opencode_salvage.py -v`.
+
+For a CLI check, use an isolated temporary home, synthetic files and a loopback model endpoint. Assign `code-review` and `ripple`. Return one successful file read request per turn for 13 turns. Then send three identical unavailable Bash calls with distinct IDs in one assistant message. On a tool-free resume, return two structurally complete sections.
+
+On 2026-12-18, OpenCode 1.19.6 emitted two completed `invalid` events and auto-rejected the third call with `doom_loop`. At `fd97ee2`, the Batch failed after 13 steps with both sections missing. The candidate preserved exit code 1, resumed once with an empty tool list and received both sections at step 14 with salvage exit code 0. Both baselines stayed clean. This checks CLI transport with scripted replies. It leaves the live provider and finding quality untested.
 
 ## Protocol
 

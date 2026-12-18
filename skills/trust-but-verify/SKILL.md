@@ -1,6 +1,6 @@
 ---
 name: trust-but-verify
-description: Read-only code review with 16 lenses, local evidence checks, a SHA-256 workspace baseline and optional multi-CLI review.
+description: Read-only code review with 18 lenses, local evidence checks, a SHA-256 workspace baseline and optional multi-CLI review.
 disable-model-invocation: true
 ---
 
@@ -34,21 +34,27 @@ Done when: scope, Output language, Execution mode and run mode are set, pending 
 
 ## 2. Route Lenses and Split Batches
 
-Honor user-named Lens IDs or map natural-language concerns; otherwise auto-route by scenario:
+Honor named Lenses and explicit limits such as "motion only". Otherwise route by the requested outcome. Combine matching rows for distinct concerns, counting each Lens once.
 
 | Review scenario | Default Lenses | Conditional additions |
 | :--- | :--- | :--- |
-| Code or branch diff | `code-review`, `ripple` | Add `security` when touching input parsing, auth, file/path operations, external integrations, or sensitive data |
+| Code or branch diff, CLI or API contract | `code-review`, `ripple` | Add `security` when touching input parsing, auth, file/path operations, external integrations, or sensitive data |
 | Design, spec, or refactor | `reframe`, `adversarial`, `ripple` | Add `architecture` for core module boundaries; add `alternatives` when option trade-offs matter |
-| Frontend UI or interaction | `web-ui`, `ux-friction` | Add `motion` when touching transitions, modals, state changes, or feedback |
+| Web / H5 | `web-ui`, `ux-friction` | Add `motion` for animated feedback or transitions and `ripple` for shared entry points |
+| Native app interaction | `app-ui`, `ux-friction`, `ripple` | Add `motion` for transitions or animated feedback |
+| Web speed, Core Web Vitals or a web performance claim | `web-performance` | Add UI Lenses only for separate interaction concerns |
 | Repo health or retrospective | `cognitive`, `archaeology`, `rework-retro` | Add `pr-velocity` when given a time window and GitHub PRs exist |
+
+Route by the behavior under review. DOM and browser history belong to `web-ui`, even inside a WebView. Native controls, system navigation, permissions and lifecycle belong to `app-ui`, including native surfaces in cross-platform frameworks. For a platform-only question use just its Lens. For a flow crossing both layers, combine both rows and trace the handoff once.
+
+Keep shared checks platform-neutral. `ux-friction` owns user effort and recovery, `ripple` compares entry points and downstream effects, and `motion` checks interrupted transitions. For a shared concern alone, select only its Lens. Assign each defect to the Lens that explains its cause.
 
 Load only the Lens reference file(s) owning this turn's selected Lenses:
 
 - **Core engineering (4)** — `code-review`, `security`, `web-ui`, `architecture` -> [references/lenses-upstream.md](references/lenses-upstream.md) (reads standard local upstream skills live; falls back to built-in baselines when absent)
 - **Critical thinking (7)** — `first-principles`, `alternatives`, `reframe`, `ripple`, `cross-domain`, `adversarial`, `cognitive` -> [references/lenses-critique.md](references/lenses-critique.md)
 - **Engineering governance & retro (3)** — `archaeology`, `pr-velocity`, `rework-retro` -> [references/lenses-audit.md](references/lenses-audit.md)
-- **Product experience (2)** — `ux-friction`, `motion` -> [references/lenses-product.md](references/lenses-product.md)
+- **Product experience (4)** — `ux-friction` and `motion` use [shared interactions](references/lenses-product.md). Load [native platform checks](references/lenses-app-ui.md) only for `app-ui` and [performance evidence](references/lenses-web-performance.md) only for `web-performance`.
 
 Group orthogonal Lenses into parallel Batches. Assign up to four Lenses per local subagent. For external Batches, use the [Reviewer budget](references/cli-adapters.md#reviewer-resolution). Defer history and PR sampling until Step 3.
 
@@ -68,7 +74,7 @@ python3 <skill_dir>/scripts/audit_runner.py prepare \
 
 For a candidate Follow-up, compare `prepare.digest` to the previous clean `run` result's `baseline.digest`. If either is missing or they differ, apply the Cold review selection rules to the relevant scope and start a fresh session. Otherwise follow the [Follow-up Batch contract](references/cli-adapters.md#follow-up-batches).
 
-Only after `prepare` succeeds, collect [history and PR evidence](references/lenses-audit.md) for the relevant Lenses. Record coverage gaps and omit Lenses without the required evidence. If no Batch remains, run the `verify` command in Step 4, Branch B for baseline verification and cleanup. Report any baseline failure and all gaps, state that no review ran, and stop.
+After `prepare` succeeds, include supplied traces or measurements for performance checks and [history and PR evidence](references/lenses-audit.md) for repository audits. Keep checks that source alone can answer. For each missing check, record `Uncovered` and name the evidence needed. Omit a Lens only if none of its checks can run. If no Batch remains, run the `verify` command in Step 4, Branch B for baseline verification and cleanup. Report any baseline failure and all gaps, state that no review ran, and stop.
 
 For `local-inline`, use the selected checklists directly. For each new Cold review session with a Reviewer or subagent, write `brief-<batch-id>.md` in `work_dir` using the [Brief template](references/report-format.md#1-external-brief-template-cold-review), assigned criteria and supporting facts. Include `diff.path` only when present.
 
@@ -105,7 +111,7 @@ Done when: startup and actionable failures reported, every Batch has a terminal 
 - **Cold review**: For each Lens, start with the Batch IDs in `coverage[lens].complete` and any local checks. Credit each assignment only if its own evidence satisfies every Lens exit criterion. Mark gaps `Uncovered` with the missing evidence. Recount completed Reviewers and distinct known models from credited assignments alone. Keep supported findings from partial work.
 - **Follow-up**: Check the direct verdict and evidence against the original finding.
 
-Check every `P0`, `P1` and architectural, security or logic claim against local `path:line`, execution paths or read-only facts. Reassess severity using the [Brief rubric](references/report-format.md#1-external-brief-template-cold-review).
+Check every `P0`, `P1` and architectural, security, performance or logic claim against local `path:line`, execution paths or supplied evidence. Verify the scope of each measurement. Reassess severity using the [Brief rubric](references/report-format.md#1-external-brief-template-cold-review).
 
 - Confirmed: mark `Host-Verified` with local evidence. Ground every `local-inline` finding directly.
 - Disproved: move to `Refuted claims` with one line of counter-evidence.

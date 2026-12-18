@@ -8,7 +8,7 @@ Prompt-only review skills ask an LLM to remember safety flags, parse raw CLI log
 
 | Execution mode | When it runs | How it executes | What it covers |
 | :--- | :--- | :--- | :--- |
-| **Local Mode** (`local-subagent` or `local-inline`) | Default, even with other CLIs installed | Runs directly as a read-only review skill inside your Host agent (prefers a fresh read-only native subagent for Cold-review separation, otherwise inline read-only), gated by `audit_runner.py prepare` and `verify` | All 16 Lenses, live upstream skill composition, pre/post SHA-256 Zero-write baseline, local `path:line` evidence, and honest `local-*` Provenance |
+| **Local Mode** (`local-subagent` or `local-inline`) | Default, even with other CLIs installed | Runs directly as a read-only review skill inside your Host agent (prefers a fresh read-only native subagent for Cold-review separation, otherwise inline read-only), gated by `audit_runner.py prepare` and `verify` | All 18 Lenses, live upstream skill composition, pre/post SHA-256 Zero-write baseline, local `path:line` evidence, and honest `local-*` Provenance |
 | **Multi-Agent Verify** (`cross-agent`) | You name a Reviewer or request external review | Dispatches external Reviewer CLIs in parallel read-only Cold review via `audit_runner.py run`, then runs full Host-grounding locally | Everything above plus cross-model anti-same-source independence, multi-CLI `Consensus` / `Unique (<cli>)` convergence, `Refuted claims` archival, and same-session `Follow-up` |
 
 If a nested sandbox blocks Codex shell commands, the review stays in `cross-agent` mode. By default, the runner disables shell commands, keeps `--sandbox read-only` and sends the Brief, any patch and relevant source excerpts through stdin. Codex uses the requested model and reasoning effort without a sandbox prompt.
@@ -17,11 +17,11 @@ Codex can only assess the supplied evidence in this mode. The Host reports any c
 
 ## Three-Layer Split
 
-1. **Layer 1: Skill Control Plane (`SKILL.md` + 6 `references/*.md`, run by the Host agent)**
-   The Host agent owns semantic judgment. It infers review scope, picks Local vs Multi-Agent mode, routes across 16 Lenses, reads locally installed upstream skills live, and writes scoped Briefs. After execution, it verifies claims against local source and writes the final report in your **Output language**.
+1. **Layer 1: Skill Control Plane (`SKILL.md` + 8 `references/*.md`, run by the Host agent)**
+   The Host agent owns semantic judgment. It infers review scope, picks Local vs Multi-Agent mode, routes across 18 Lenses, reads locally installed upstream skills live, and writes scoped Briefs. After execution, it verifies claims against local source and writes the final report in your **Output language**.
 2. **Layer 2: Deterministic Python Runner (`scripts/*.py`, pure Python 3.9+ stdlib)**
    Each runner module stays within 500 lines. `probe` checks CLI capabilities and resolves names to candidate models. `prepare` captures a SHA-256 baseline and optionally generates a patch. `run` dispatches isolated Batches in parallel, parses bounded output and verifies the baseline. `status` reports live startup confirmation and progress snapshots. `cancel` stops a selected Batch. `verify` checks the baseline after local reviews. `cleanup` removes owner-marked temporary directories.
-3. **Layer 3: Review Execution Plane (Local Mode or 7 External Reviewer CLIs)**
+3. **Layer 3: Review Execution Plane (Local Mode or 8 External Reviewer CLIs)**
    When a nested sandbox blocks Codex shell commands, the runner generates up to 96 KiB of numbered excerpts from patch hunks and `targets`, using symbol matches to find possible definitions, callers and tests. The Host checks matches and adds relevant Git or PR evidence.
 
 ## Six-Step Lifecycle
@@ -68,7 +68,20 @@ Every report opens with `Execution mode` (`cross-agent`, `local-subagent`, or `l
 
 For Cold reviews, a Batch in `results` earns `success` when every assigned section passes structural checks. A normal exit with incomplete delivery yields `incomplete`. Per-Lens `lens_coverage` distinguishes `complete`, `partial` (explicit evidence gaps), `missing` and `malformed`. Only absent sections appear in `missing_lenses`. Top-level `coverage` summarizes structural completion per Lens. The Host checks each assignment against the Lens exit criteria, marks missing evidence `Uncovered` and recalculates completed Reviewers and distinct known models. Supported findings from partial work remain eligible for verification. Follow-ups use direct verdicts.
 
-OpenCode allows 24 steps. When a review ends with an empty timeout, an empty normal exit or reasoning-exhausted cutoff after completed steps, or missing or malformed Cold-review sections, the runner resumes the session once without tools for up to 420 additional seconds while preserving first-round findings. When the model declares a lower variant, salvage steps `--variant` down on `xhigh` or `max` runs and strictly below the round-1 tier after a reasoning-exhausted cutoff (selecting a declared `low`, `none`, or `medium` variant if round-1 omitted `--variant`) to cut wrap-up reasoning overhead. Models without a matching lower variant keep the round-1 setting. A timeout with usable text retains `timeout_partial`. Grok reports empty or truncated timeout output separately from invalid JSON.
+Claude, CodeBuddy, agy, Kimi and OpenCode receive a fresh attachment directory per Cold invocation, containing only the assigned Brief and optional patch. A session resume adds no new attachment grant.
+
+If a line or the entire JSONL stream exceeds the capture limit, Claude, CodeBuddy, Kimi and OpenCode fail that round even on exit 0. A truncated OpenCode round cannot start salvage or contribute recovered sections.
+
+OpenCode allows 24 steps. The runner can resume the same session once with tools disabled for up to 420 additional seconds, preserving first-round findings. This covers a timeout without output, an empty normal exit or reasoning cutoff after completed steps, and a normally completed Cold review with missing or malformed sections.
+
+Ordinary permission denials stop the run. A denial qualifies for that same tool-free wrap-up only when both conditions hold.
+
+- The Cold review completed at least one step and a successful `read` or `grep` in the same session. Required sections are still missing or malformed.
+- Two consecutive completed `invalid` tool events report that `bash` is unavailable. The very next event ends the session with its only error, `UnknownError: The user rejected permission to use this specific tool call.`, and the process exits with code 1.
+
+The wrap-up uses existing evidence and never retries `bash`.
+
+When the model declares a lower variant, salvage steps `--variant` down on `xhigh` or `max` runs and strictly below the round-1 tier after a reasoning-exhausted cutoff (selecting a declared `low`, `none`, or `medium` variant if round-1 omitted `--variant`) to cut wrap-up reasoning overhead. Models without a matching lower variant keep the round-1 setting. A timeout with usable text retains `timeout_partial`. Grok reports empty or truncated timeout output separately from invalid JSON.
 
 For background reviews, the Host checks CLI launches with `status --work-dir <dir> --wait 10` and reports each model, effort and Lens assignment. It waits for changes with `status --work-dir <dir> --since <revision> --wait 60`. Actionable failures such as quota exhaustion take priority while other Batches continue. Progress snapshots omit report bodies. Use final results after baseline verification.
 
@@ -86,24 +99,26 @@ trust-but-verify/
 │   ├── SKILL.md                  # 6-step Host agent control plane
 │   ├── agents/openai.yaml        # Codex UI metadata & manual-invocation policy
 │   ├── references/               # Loaded on demand per branch/lens
-│   │   ├── cli-adapters.md       # 7 Reviewer capabilities, depth mapping, config, jobs.json schema
+│   │   ├── cli-adapters.md       # 8 Reviewer capabilities, depth mapping, config, jobs.json schema
 │   │   ├── report-format.md      # Cold review Brief, Follow-up Brief, Final Report schema
 │   │   ├── lenses-upstream.md    # Core Engineering (4 lenses: live local skills + offline baselines)
 │   │   ├── lenses-critique.md    # Critical Thinking (7 lenses)
 │   │   ├── lenses-audit.md       # Engineering Governance & Retro (3 lenses)
-│   │   └── lenses-product.md     # Product Experience (2 lenses: ux-friction, motion)
+│   │   ├── lenses-product.md     # Product Experience (ux-friction, motion)
+│   │   ├── lenses-app-ui.md      # Product Experience (app-ui)
+│   │   └── lenses-web-performance.md # Product Experience (web-performance)
 │   └── scripts/                  # Pure Python 3.9+ stdlib runner (each module <= 500 lines)
 │       ├── audit_runner.py       # CLI entrypoint: probe / prepare / run / status / cancel / verify / cleanup
 │       ├── safe_io.py            # dir_fd-anchored atomic file I/O and repo-boundary path guards
 │       ├── session_store.py      # Repo-outside workdirs, strict baseline binding & race-free cleanup
 │       ├── baseline_gate.py      # SHA-256 Git/non-Git workspace snapshots (tracked, untracked, empty dirs)
 │       ├── workspace.py          # Filtered diff.patch (incl. 0-commit HEAD) and hardened git commands
-│       ├── registry.py           # 7 CLI profiles, depth/effort clamping, read-only local probe
+│       ├── registry.py           # 8 CLI profiles, depth/effort clamping, read-only local probe
 │       ├── user_config.py        # Atomic ~/.config/trust-but-verify/config.json loader
 │       ├── process_exec.py       # Bounded subprocess capture/streaming, killpg, token scrubbing
 │       ├── stream_filters.py     # Per-CLI JSONL stream line strippers for bounded log capture
 │       ├── parsers.py            # Per-CLI stdout/stderr/JSONL stream & Provenance parsers
-│       ├── adapters.py           # Job parser, unified DISPATCH + claude adapters
+│       ├── adapters.py           # Job parser, unified DISPATCH + Claude and CodeBuddy adapters
 │       ├── progress.py           # Background startup confirmation and progress snapshots
 │       ├── dispatch.py           # Parallel dispatch, cancellation, reruns and coverage
 │       ├── evidence.py           # Bounded numbered source excerpts
@@ -141,6 +156,7 @@ trust-but-verify/
 | `agy` | Official | `--mode plan --disable-slash-commands`, denies write/web/subagents/`mcp(*)`, read-only command regex | 1–4 |
 | `grok` | Official | `--permission-mode plan --disable-web-search --no-subagents --no-memory --tools read_file,grep,list_dir --deny MCPTool` | 1–4 |
 | `kimi` | Official (**Slow reviewer**) | Cold-review `--agent-file` disabling write/shell/web/subagent tools (`-S` Follow-up inherits the session profile because Kimi CLI forbids combining `--agent-file` and `-S`) | 1–2 |
+| `codebuddy` | Experimental | Restricts tools to `Read,Grep,Glob` with `dontAsk`, strict MCP isolation and user settings only. Select by name or configured preference. | 1–4 |
 | `mcode` (`minimax`) | Experimental | Prompt guard + post-run SHA-256 Zero-write baseline only (cannot block writes upfront) | 1–4 |
 
 ## Optional Local Config

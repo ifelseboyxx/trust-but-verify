@@ -1,4 +1,4 @@
-"""Unit tests for registry, user_config, env isolation, and all 7 CLI parsers."""
+"""Unit tests for registry, user_config, env isolation, and CLI parsers."""
 
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ class RegistryAndConfigTests(unittest.TestCase):
         self.assertEqual(registry.resolve_effort("codex", "", "standard"), ("", ""))
         self.assertEqual(registry.resolve_effort("codex", "", "deep"), ("xhigh", "explicit"))
 
-        for cli in ("codex", "claude", "agy", "mcode"):
+        for cli in ("codex", "claude", "codebuddy", "agy", "mcode"):
             self.assertEqual(registry.resolve_timeout(cli, "", 2, {}, None), (900, "default"))
             self.assertEqual(registry.resolve_timeout(cli, "", 3, {}, None), (1500, "lens_count"))
         for cli in ("grok", "opencode"):
@@ -136,8 +136,10 @@ provider:
 
     def test_registries_consistent_and_env_isolation(self) -> None:
         self.assertEqual(set(registry.PROFILES.keys()), set(adapters.DISPATCH.keys()))
-        self.assertEqual(len(registry.PROFILES), 7)
+        self.assertEqual(set(registry.PROFILES) | set(registry.CLI_ALIASES), user_config.RESERVED_CLI_NAMES)
         self.assertEqual(tuple(registry.PROFILES.keys()), audit_runner.ALL_CLIS)
+        command = [sys.executable, "-B", str(SCRIPTS_DIR / "audit_runner.py"), "probe", "--help"]
+        self.assertNotRegex(subprocess.check_output(command, text=True), r"default: all\s+\d+")
 
         with tempfile.TemporaryDirectory() as tmp:
             rel_dir = Path(tmp) / "rel"
@@ -383,7 +385,7 @@ No findings
                 ),
             ]
             stream.write_text("\n".join(lines) + "\n", encoding="utf-8")
-            cl_ok = parsers.parse_claude_stream(0, False, stream)
+            cl_ok = parsers.parse_claude_stream(0, False, stream, cli="claude")
             self.assertEqual(cl_ok["status"], "success")
             self.assertEqual(cl_ok["session_id"], "cl-1")
             self.assertEqual(cl_ok["model"], "claude-sonnet-example")
@@ -391,7 +393,7 @@ No findings
             self.assertEqual(cl_ok["usage"]["cost_usd"], 0.0123)
             self.assertIn("UTF-8 中文报告正文", cl_ok["report"])
 
-            cl_to = parsers.parse_claude_stream(124, True, stream)
+            cl_to = parsers.parse_claude_stream(124, True, stream, cli="claude")
             self.assertEqual(cl_to["status"], "timeout_partial")
 
     def test_parse_kimi_agy_mcode_grok_opencode(self) -> None:

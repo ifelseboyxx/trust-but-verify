@@ -14,6 +14,7 @@ Guidelines for agents working in the `trust-but-verify` repository.
 
 ## Reference pointers
 
+- **Upstream alignment, new review cases, missed defects or false positives** -> read [docs/agents/review-maintenance.md](docs/agents/review-maintenance.md).
 - **Planning maps, specs, and local tickets** (`.scratch/<feature-slug>/`, gitignored) -> read [docs/agents/issue-tracker.md](docs/agents/issue-tracker.md).
 - **Ticket `Status:` triage vocabulary** -> read [docs/agents/triage-labels.md](docs/agents/triage-labels.md).
 - **Domain terminology (`GLOSSARY.md`) and ADR conventions** -> read [docs/agents/domain.md](docs/agents/domain.md).

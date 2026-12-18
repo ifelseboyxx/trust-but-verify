@@ -107,6 +107,20 @@ def _extract_heading_levels_and_code_blocks(md_text: str) -> tuple[list[int], li
     return levels, blocks
 
 
+def _diagram_descriptions(path: Path) -> dict[str, str]:
+    labels: dict[str, str] = {}
+    lens = ""
+    for node in ET.parse(path).iter("{http://www.w3.org/2000/svg}text"):
+        if node.get("class") == "lens-slug":
+            lens = (node.text or "").strip()
+            if not lens or lens in labels:
+                raise AssertionError(f"{path.name}: missing or duplicate Lens ID {lens!r}")
+            labels[lens] = ""
+        elif node.get("class") in {"lens-gloss", "lens-desc"}:
+            labels[lens] += " " + "".join(node.itertext())
+    return labels
+
+
 class SkillStructureTests(unittest.TestCase):
     def test_skill_frontmatter_and_size(self) -> None:
         raw_bytes = SKILL_MD.read_bytes()
@@ -157,6 +171,59 @@ class SkillStructureTests(unittest.TestCase):
             for m in script_re.finditer(text):
                 script_target = (SKILL_DIR / m.group(1)).resolve()
                 self.assertTrue(script_target.is_file(), f"missing script ref in {md.name}: {m.group(1)}")
+
+    def test_lens_catalog_matches_distribution_and_bilingual_guides(self) -> None:
+        skill = SKILL_MD.read_text(encoding="utf-8")
+        lenses = []
+        for ref in (SKILL_DIR / "references").glob("lenses-*.md"):
+            entry = next(line for line in skill.splitlines() if f"](references/{ref.name})" in line)
+            for lens in re.findall(r"^## `([a-z-]+)`", ref.read_text(encoding="utf-8"), re.MULTILINE):
+                self.assertIn(f"`{lens}`", entry, ref.name)
+                lenses.append(lens)
+        self.assertEqual(len(lenses), len(set(lenses)))
+        self.assertIn(f"{len(lenses)} lenses", skill.split("---", 2)[1].lower())
+
+        for suffix in ("", ".zh-CN"):
+            guide = REPO_ROOT / f"docs/lenses{suffix}.md"
+            rows = re.findall(r"^\| `([a-z-]+)` \| (.+) \|$", guide.read_text(encoding="utf-8"), re.MULTILINE)
+            self.assertCountEqual(lenses, [lens for lens, _ in rows], guide.name)
+            self._check_lens_descriptions(guide, dict(rows))
+            for name in ("architecture", "lenses"):
+                path = REPO_ROOT / f"assets/{name}{suffix}.svg"
+                labels = _diagram_descriptions(path)
+                self.assertCountEqual(lenses, labels, path.name)
+                self._check_lens_descriptions(path, labels)
+
+    def _check_lens_descriptions(self, path: Path, labels: dict[str, str]) -> None:
+        terms = {
+            "code-review": (
+                ("cli output|cli stdout", "task status", "caller|consumer"),
+                ("CLI 输出契约", "任务状态", "调用方|调用者"),
+            ),
+            "security": (("access scope", "input"), ("授权范围", "输入")),
+            "ripple": (("cross-module|effects", "entry points"), ("跨模块", "入口")),
+            "ux-friction": (("undo", "recovery"), ("撤销", "恢复")),
+            "web-ui": (("keyboard", "layout"), ("键盘", "布局")),
+            "motion": (("interrupt", "focus"), ("中断|打断", "焦点")),
+            "app-ui": (("native", "navigation", "permission", "lifecycle"), ("原生", "导航", "权限", "生命周期")),
+            "web-performance": (("loading", "response|responsiveness", "shift|stability"), ("加载", "响应", "布局")),
+        }
+        for lens, description in labels.items():
+            self.assertTrue(description.strip(), f"{path.name}: missing description for {lens}")
+        for lens, (english, chinese) in terms.items():
+            with self.subTest(source=path.name, lens=lens):
+                self.assertIn(lens, labels)
+                for pattern in chinese if ".zh-CN." in path.name else english:
+                    self.assertRegex(labels[lens], re.compile(pattern, re.IGNORECASE))
+
+    def test_platform_routes_in_skill_and_guides(self) -> None:
+        for path in (SKILL_MD, REPO_ROOT / "docs/lenses.md", REPO_ROOT / "docs/lenses.zh-CN.md"):
+            with self.subTest(source=path.name):
+                rows = re.findall(r"^\| ([^|\n]+) \| ([^|\n]+) \| ", path.read_text(encoding="utf-8"), re.MULTILINE)
+                routes = {name: re.findall(r"`([a-z-]+)`", ids) for name, ids in rows}
+                native = "原生应用交互" if ".zh-CN." in path.name else "Native app interaction"
+                self.assertCountEqual(routes.get("Web / H5", []), ["web-ui", "ux-friction"])
+                self.assertCountEqual(routes.get(native, []), ["app-ui", "ux-friction", "ripple"])
 
     def test_claude_plugin_manifests_and_single_version_source(self) -> None:
         plugin_path = REPO_ROOT / ".claude-plugin" / "plugin.json"

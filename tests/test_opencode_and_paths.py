@@ -188,12 +188,14 @@ sys.exit(0)
             self.assertEqual(r1_cfg["permission"]["write"], "deny")
             self.assertEqual(r1_cfg["provider"]["router"]["models"]["vendor/model-alpha"]["name"], "Model Alpha")
             ext_perm = r1_cfg["permission"]["external_directory"]
-            expected_dir = (work / "oc-oc-1").resolve()
+            r1_args = logged[0]["args"]
+            expected_dir = Path(r1_args[r1_args.index("-f") + 1]).resolve().parent
+            self.assertEqual(expected_dir.parent, work.resolve())
+            self.assertEqual({f.name for f in expected_dir.iterdir()}, {"brief.md", "diff.patch"})
             self.assertEqual(ext_perm.get("*"), "deny")
             self.assertEqual(ext_perm.get(f"{expected_dir}/*"), "allow")
             self.assertNotIn(f"{work.resolve()}/*", ext_perm)
 
-            r1_args = logged[0]["args"]
             self.assertIn("--variant", r1_args)
             self.assertEqual(r1_args[r1_args.index("--variant") + 1], "high")
             # Round 1 did not pass -m because model came from opencode.json local config.

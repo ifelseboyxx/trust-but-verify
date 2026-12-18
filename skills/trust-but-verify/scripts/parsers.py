@@ -1,4 +1,4 @@
-"""Pure output and stream parsers for all 7 trust-but-verify CLI adapters."""
+"""Pure output and stream parsers for trust-but-verify CLI adapters."""
 
 from __future__ import annotations
 
@@ -80,14 +80,19 @@ def lens_coverage(report: str, expected_lenses: list[str]) -> dict[str, str]:
     return {lens: states.get(lens.lower(), "missing") for lens in expected_lenses}
 
 
-def _iter_bounded_lines(path: Path, max_bytes: int = MAX_STREAM_PARSE_BYTES):
+def _iter_bounded_events(path: Path, max_bytes: int = MAX_STREAM_PARSE_BYTES):
     seen = 0
     with path.open("r", encoding="utf-8", errors="replace") as fh:
         for raw_line in fh:
             seen += len(raw_line.encode("utf-8", errors="replace"))
             if seen > max_bytes:
                 break
-            yield raw_line
+            try:
+                ev = json.loads(raw_line.strip())
+            except (ValueError, RecursionError):
+                continue
+            if isinstance(ev, dict):
+                yield ev
 
 
 def extract_json_object(text: str) -> dict[str, Any]:
@@ -162,11 +167,12 @@ def parse_codex_output(exit_code: int, timed_out: bool, stderr_text: str, out_md
     return result
 
 
-def parse_claude_stream(exit_code: int, timed_out: bool, stream_path: Path) -> dict[str, Any]:
+def parse_claude_stream(exit_code: int, timed_out: bool, stream_path: Path, *, cli: str) -> dict[str, Any]:
     session_id = ""
     model = ""
     steps = 0
-    tool_calls = 0
+    tools: list[str] = []
+    permission_denied = False
     text_parts: list[str] = []
     final_result = ""
     is_error = False
@@ -174,16 +180,7 @@ def parse_claude_stream(exit_code: int, timed_out: bool, stream_path: Path) -> d
     usage: dict[str, Any] = {}
 
     if stream_path.is_file():
-        for raw_line in _iter_bounded_lines(stream_path):
-            line = raw_line.strip()
-            if not line:
-                continue
-            try:
-                ev = json.loads(line)
-            except (ValueError, RecursionError):
-                continue
-            if not isinstance(ev, dict):
-                continue
+        for ev in _iter_bounded_events(stream_path):
             if not session_id and ev.get("session_id"):
                 session_id = sanitize_session_id(str(ev["session_id"]))
             ev_type = ev.get("type")
@@ -201,12 +198,13 @@ def parse_claude_stream(exit_code: int, timed_out: bool, stream_path: Path) -> d
                         if not isinstance(block, dict):
                             continue
                         if block.get("type") == "tool_use":
-                            tool_calls += 1
+                            tools.append(str(block.get("name") or ""))
                         elif block.get("type") == "text":
                             chunk = str(block.get("text") or "").strip()
                             if chunk:
                                 text_parts.append(chunk)
             elif ev_type == "result":
+                permission_denied |= bool(ev.get("permission_denials"))
                 if isinstance(ev.get("num_turns"), int):
                     steps = ev["num_turns"]
                 if isinstance(ev.get("result"), str) and ev["result"].strip():
@@ -232,18 +230,20 @@ def parse_claude_stream(exit_code: int, timed_out: bool, stream_path: Path) -> d
 
     anomalies: list[str] = []
     if status == "timeout_partial":
-        anomalies.append("claude timed out (preserved partial stream-json text)")
+        anomalies.append(f"{cli} timed out (preserved partial stream-json text)")
     elif status == "timeout":
-        anomalies.append("claude timed out with no text output")
+        anomalies.append(f"{cli} timed out with no text output")
     elif status == "failed":
-        anomalies.append(f"claude failed: {error_detail or f'exit={exit_code}'}")
+        anomalies.append(f"{cli} failed: {error_detail or f'exit={exit_code}'}")
 
     return {
         "status": status,
         "session_id": session_id,
         "model": model,
         "steps": steps or None,
-        "tool_calls": tool_calls,
+        "tool_calls": len(tools),
+        "tools": tools,
+        "permission_denied": permission_denied,
         "usage": usage,
         "report": report,
         "anomalies": anomalies,
@@ -258,16 +258,7 @@ def parse_kimi_stream(exit_code: int, timed_out: bool, stream_path: Path) -> dic
     text_parts: list[str] = []
 
     if stream_path.is_file():
-        for raw_line in _iter_bounded_lines(stream_path):
-            line = raw_line.strip()
-            if not line:
-                continue
-            try:
-                ev = json.loads(line)
-            except (ValueError, RecursionError):
-                continue
-            if not isinstance(ev, dict):
-                continue
+        for ev in _iter_bounded_events(stream_path):
             role = ev.get("role")
             if role == "meta":
                 ev_type = ev.get("type")
@@ -416,7 +407,9 @@ def _format_opencode_error(ev: dict[str, Any]) -> str:
 
 def parse_opencode_stream(exit_code: int, timed_out: bool, stream_path: Path) -> dict[str, Any]:
     session_id = ""
-    stream_error = False
+    read_evidence = False
+    unavailable_bash = 0
+    unavailable_tool_loop = False
     steps = 0
     tool_calls = 0
     text_parts: list[str] = []
@@ -428,19 +421,18 @@ def parse_opencode_stream(exit_code: int, timed_out: bool, stream_path: Path) ->
     total_cost = 0.0
 
     if stream_path.is_file():
-        for raw_line in _iter_bounded_lines(stream_path):
-            line = raw_line.strip()
-            if not line:
-                continue
-            try:
-                ev = json.loads(line)
-            except (ValueError, RecursionError):
-                continue
-            if not isinstance(ev, dict):
-                continue
+        for ev in _iter_bounded_events(stream_path):
             if not session_id and ev.get("sessionID"):
                 session_id = sanitize_session_id(str(ev["sessionID"]))
             ev_type = ev.get("type")
+            same_session = ev.get("sessionID") == session_id
+            unavailable_tool_loop = ev_type == "error" and same_session and read_evidence and unavailable_bash == 2
+            if ev_type == "tool_use" and same_session and ev.get("unavailable_tool") == "bash":
+                unavailable_bash += 1
+                if unavailable_bash == 2:
+                    tool_errors.insert(0, "opencode tool unavailable: bash")
+            else:
+                unavailable_bash = 0
             if ev_type == "text":
                 part = ev.get("part") if isinstance(ev.get("part"), dict) else {}
                 text = str(part.get("text") or ev.get("text") or "").strip()
@@ -459,14 +451,15 @@ def parse_opencode_stream(exit_code: int, timed_out: bool, stream_path: Path) ->
                 err = ev.get("error")
                 if err:
                     tool_errors.append(f"tool {ev.get('tool')}: {str(err)[:160]}")
+                elif same_session and ev.get("status") == "completed" and ev.get("tool") in ("read", "grep"):
+                    read_evidence = True
             elif ev_type == "error":
-                stream_error = True
                 stream_errors.append(_format_opencode_error(ev)[:4096])
 
     report = "\n\n".join(text_parts).strip()
     if timed_out or exit_code == 124:
         status = "timeout_partial" if report else "timeout"
-    elif exit_code == 0 and steps > 0 and report and not stream_error:
+    elif exit_code == 0 and steps > 0 and report and not stream_errors:
         status = "success"
     else:
         status = "failed"
@@ -483,7 +476,8 @@ def parse_opencode_stream(exit_code: int, timed_out: bool, stream_path: Path) ->
         "status": status,
         "session_id": session_id,
         "steps": steps,
-        "stream_error": stream_error,
+        "stream_error": bool(stream_errors),
+        "unavailable_tool_loop": unavailable_tool_loop,
         "stream_errors": stream_errors,
         "tool_calls": tool_calls,
         "usage": {

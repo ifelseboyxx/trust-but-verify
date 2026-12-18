@@ -2,7 +2,7 @@
 """Deterministic orchestrator for trust-but-verify read-only multi-CLI lens reviews.
 
 Subcommands:
-  probe   --cli codex,claude,opencode,agy,grok,kimi,mcode [--offline]
+  probe   --cli codex,claude,opencode,agy,grok,kimi,codebuddy,mcode [--offline]
   prepare --repo <path> [--diff HEAD|BRANCH|<range>] [--paths p1,p2] [--keep-build] [--work-dir <dir>]
   run     --repo <path> --jobs <jobs.json> --work-dir <dir> [--keep-workdir] [--out <json>] [--only <id>[,<id>...]]
   status  --work-dir <dir> [--wait <seconds>] [--since <revision>]
@@ -407,7 +407,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_probe = sub.add_parser("probe", help="Read-only probe of installed reviewer CLIs and local defaults")
-    p_probe.add_argument("--cli", default="", help="Comma-separated CLI names (default: all 7)")
+    p_probe.add_argument("--cli", default="", help="Comma-separated CLI names (default: all registered CLIs)")
     p_probe.add_argument("--offline", action="store_true", help="Skip external model listing (opencode models)")
     p_probe.add_argument("--config", default="", help="Optional path to user config JSON")
 

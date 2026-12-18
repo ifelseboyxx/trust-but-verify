@@ -8,7 +8,7 @@
 
 | 执行模式 | 适用场景 | 执行方式 | 覆盖能力 |
 | :--- | :--- | :--- | :--- |
-| **单 Agent 模式**（`local-subagent` 或 `local-inline`） | 默认模式，即使本机已安装其他 CLI | 直接当只读审核 Skill 在宿主内运行（支持原生只读子代理时优先派子代理实现冷审隔离，否则内联只读），配合 `audit_runner.py prepare` 与 `verify` 校验零写入 | 全部 16 个透镜、本机上游 Skill 实时组合、运行前后 SHA-256 零写入基线、本地 `path:line` 证据与如实的 `local-*` 溯源 |
+| **单 Agent 模式**（`local-subagent` 或 `local-inline`） | 默认模式，即使本机已安装其他 CLI | 直接当只读审核 Skill 在宿主内运行（支持原生只读子代理时优先派子代理实现冷审隔离，否则内联只读），配合 `audit_runner.py prepare` 与 `verify` 校验零写入 | 全部 18 个透镜、本机上游 Skill 实时组合、运行前后 SHA-256 零写入基线、本地 `path:line` 证据与如实的 `local-*` 溯源 |
 | **多 Agent 交叉验证**（`cross-agent`） | 你点名审查端或要求外部审查 | 通过 `audit_runner.py run` 并行拉起外部只读 CLI 做独立冷审，再由宿主做完整本地源码核真 | 包含上述全部能力，额外解锁反同源跨模型独立视角、多端 `Consensus` / `Unique (<cli>)` 共识收敛、证伪指控归档与同会话追问 |
 
 如果嵌套沙箱阻止 Codex 执行 shell 命令，审查仍采用 `cross-agent` 模式。执行器默认禁用 shell 命令，保留 `--sandbox read-only`，通过标准输入传入审查 Brief、补丁（如有）和相关源码片段。Codex 沿用你指定的模型和推理档位，无需确认沙箱处理方式。
@@ -17,11 +17,11 @@
 
 ## 三层职责划分
 
-1. **第 1 层：Skill 控制面（`SKILL.md` + 6 份 `references/*.md`，由宿主 Agent 运行）**
-   宿主 Agent 负责语义判断。它先推断审查范围、选定单端或多端执行模式、路由 16 个透镜并实时读取本机上游 Skill，再生成带范围约束的审查 Brief。执行完成后，由它对照本地源码核真，按你的提问语言写出最终报告。
+1. **第 1 层：Skill 控制面（`SKILL.md` + 8 份 `references/*.md`，由宿主 Agent 运行）**
+   宿主 Agent 负责语义判断。它先推断审查范围、选定单端或多端执行模式、路由 18 个透镜并实时读取本机上游 Skill，再生成带范围约束的审查 Brief。执行完成后，由它对照本地源码核真，按你的提问语言写出最终报告。
 2. **第 2 层：确定性 Python 执行器（`scripts/*.py`，纯 Python 3.9+ 标准库）**
    执行器按职责拆分模块，每个文件最多 500 行。`probe` 检查 CLI 和配置，按名称查找候选模型。`prepare` 记录 SHA-256 基线并按需生成补丁。`run` 并行派发批次、隔离权限、解析输出并核对基线，`status` 报告后台启动状态与进度快照，`cancel` 可中止指定批次。`verify` 在本地审查结束后核对基线，`cleanup` 清理有归属标记的临时目录。
-3. **第 3 层：审查执行面（单 Agent 本地执行 或 7 个外部审查 CLI）**
+3. **第 3 层：审查执行面（单 Agent 本地执行 或 8 个外部审查 CLI）**
    嵌套沙箱阻止 Codex 执行命令时，执行器按补丁和 `targets` 生成最多 96 KiB 的带行号摘录，并用符号匹配寻找可能的定义、调用方和测试。宿主核对匹配结果并补充必要的 Git 或 PR 证据。
 
 ## 六步执行流程
@@ -68,7 +68,20 @@
 
 冷审时，`results` 中的批次只有在所有指定章节通过结构检查时才返回 `success`。正常退出但未交付完整报告的批次标为 `incomplete`。每节的 `lens_coverage` 分为完整（`complete`）、有明确证据缺口（`partial`）、缺节（`missing`）和结构不完整（`malformed`）。`missing_lenses` 只列缺节。顶层 `coverage` 按透镜汇总章节结构的完整性。宿主按透镜的完成标准逐项核对证据，将缺少证据的任务标为 `Uncovered`，重新统计完成审查的审查端和去重后的已知模型数。部分交付中有证据支持的发现仍可单独核实。追问单独核验直接答复。
 
-OpenCode 首轮最多 24 步。若审查以空超时结束、在已完成探索步数后空正常退出或因思考耗尽输出上限而中断，或冷审结束时仍有章节缺失或结构不完整，执行器会在原会话中关闭工具补写一次（最多额外 420 秒）并保留首轮发现。当模型声明了更低档位时，补写会对 `xhigh` 或 `max` 降档，并在思考耗尽中断后降到严格低于首轮的档位（若首轮未传 `--variant`，则优先选用已声明的 `low`、`none` 或 `medium` 档位）以压缩收尾思考开销。未声明匹配更低档位的模型沿用首轮设置。超时后有可用文本的批次仍标为 `timeout_partial`。Grok 分别报告超时无输出、超时输出截断和 JSON 无效。
+Claude、CodeBuddy、agy、Kimi 和 OpenCode 每次冷审都使用单独的附件目录，只放本次分配的任务书和可选补丁。恢复会话时不新增附件目录授权。
+
+如果单行或整个 JSONL 事件流超过采集上限，Claude、CodeBuddy、Kimi 和 OpenCode 即使退出码为 0，该轮也记为失败。OpenCode 首轮截断时不触发补写，补写轮截断时不采纳该轮章节。
+
+OpenCode 首轮最多 24 步。若超时且无输出，或已完成至少一步后正常退出但无输出、推理耗尽输出预算，或冷审正常结束时报告缺章、章节结构不完整，执行器会在原会话中关闭工具补写一次（最多额外 420 秒），保留首轮发现。
+
+普通权限拒绝不会触发重试。只有符合以下全部条件的冷审才会在拒绝后沿用这一次无工具补写。
+
+- 原会话已成功执行 `read` 或 `grep`，至少完成一步，报告仍缺章或章节结构不完整。
+- 连续两条已完成的 `invalid` 工具事件都指明 `bash` 不可用，紧接着会话以唯一的错误 `UnknownError: The user rejected permission to use this specific tool call.` 终止，退出码为 1。
+
+补写仅使用已有证据，不再尝试执行 `bash`。
+
+当模型声明了更低档位时，补写会对 `xhigh` 或 `max` 降档，并在思考耗尽中断后降到严格低于首轮的档位（若首轮未传 `--variant`，则优先选用已声明的 `low`、`none` 或 `medium` 档位）以压缩收尾思考开销。未声明匹配更低档位的模型沿用首轮设置。超时后有可用文本的批次仍标为 `timeout_partial`。Grok 分别报告超时无输出、超时输出截断和 JSON 无效。
 
 后台派发后，宿主通过 `status --work-dir <dir> --wait 10` 核对各审查进程是否已启动，向用户列出模型、推理档位和透镜。随后用 `status --work-dir <dir> --since <revision> --wait 60` 等待变化。额度耗尽等需要用户处理的失败会优先提示，其他批次继续执行。进度快照不含审查正文，最终以基线核验后的结果为准。
 
@@ -81,29 +94,31 @@ OpenCode 首轮最多 24 步。若审查以空超时结束、在已完成探索�
 ```text
 trust-but-verify/
 ├── .claude-plugin/               # Claude Code 插件与插件市场清单（唯一版本号来源）
-├── docs/                         # 渐进式专题文档（16 透镜与架构设计，中英双语）
+├── docs/                         # 渐进式专题文档（18 透镜与架构设计，中英双语）
 ├── skills/trust-but-verify/      # 实际安装的 Skill 分发体（由单测白名单严格守卫）
 │   ├── SKILL.md                  # 宿主 Agent 六步控制面
 │   ├── agents/openai.yaml        # Codex 界面元数据与手动触发策略
 │   ├── references/               # 按分支与命中透镜按需加载的参考文档
-│   │   ├── cli-adapters.md       # 7 个审查 CLI 能力、深度映射、配置与 jobs.json 契约
+│   │   ├── cli-adapters.md       # 8 个审查 CLI 能力、深度映射、配置与 jobs.json 契约
 │   │   ├── report-format.md      # 冷审 Brief、无会话追问 Brief 与最终报告模板
 │   │   ├── lenses-upstream.md    # 基础工程 4 透镜（本机上游 Skill + 离线基线）
 │   │   ├── lenses-critique.md    # 批判性思维 7 透镜
 │   │   ├── lenses-audit.md       # 工程治理与复盘 3 透镜
-│   │   └── lenses-product.md     # 产品体验 2 透镜（ux-friction、motion）
+│   │   ├── lenses-product.md     # 产品体验（ux-friction、motion）
+│   │   ├── lenses-app-ui.md      # 产品体验（app-ui）
+│   │   └── lenses-web-performance.md # 产品体验（web-performance）
 │   └── scripts/                  # 纯 Python 3.9+ 标准库执行器（每个模块 <= 500 行）
 │       ├── audit_runner.py       # 命令行入口：probe / prepare / run / status / cancel / verify / cleanup
 │       ├── safe_io.py            # dir_fd 锚定原子文件读写与仓外路径边界守卫
 │       ├── session_store.py      # 仓外目录、严格基线绑定与无竞态安全清理
 │       ├── baseline_gate.py      # Git/非 Git 磁盘直算 SHA-256 基线（含空目录与权限位）
 │       ├── workspace.py          # 过滤版 diff.patch（含零提交工作树）与加固 Git 命令
-│       ├── registry.py           # 7 个 CLI 画像、档位夹逼与本地只读探测
+│       ├── registry.py           # 8 个 CLI 画像、档位夹逼与本地只读探测
 │       ├── user_config.py        # 原子化 ~/.config/trust-but-verify/config.json 加载器
 │       ├── process_exec.py       # 有界子进程捕获/流式执行、进程组终止与凭据剥离脱敏
 │       ├── stream_filters.py     # 各 CLI JSONL 流式行裁剪过滤器
 │       ├── parsers.py            # 各 CLI stdout/stderr/JSONL 流与溯源信息解析器
-│       ├── adapters.py           # 任务解析、统一分派表与 claude 适配器
+│       ├── adapters.py           # 任务解析、统一分派表与 Claude、CodeBuddy 适配器
 │       ├── progress.py           # 后台启动确认与进度快照
 │       ├── dispatch.py           # 并行调度、取消、重跑和覆盖统计
 │       ├── evidence.py           # 有大小限制的带行号源码摘录
@@ -141,6 +156,7 @@ trust-but-verify/
 | `agy` | 正式 | `--mode plan --disable-slash-commands`，禁用写/联网/子代理/`mcp(*)`，只读命令白名单正则 | 1–4 |
 | `grok` | 正式 | `--permission-mode plan --disable-web-search --no-subagents --no-memory --tools read_file,grep,list_dir --deny MCPTool` | 1–4 |
 | `kimi` | 正式（慢速审查端） | 冷审注入 `--agent-file` 禁用写/shell/联网/子代理工具（`-S` 追问受限于 Kimi CLI 参数互斥，沿用该会话原有配置） | 1–2 |
+| `codebuddy` | 实验性 | 指定 `Read,Grep,Glob`，用 `dontAsk` 拒绝未授权操作，隔离 MCP，只加载用户级配置。仅在点名或配置偏好时选用。 | 1–4 |
 | `mcode`（`minimax`） | 实验性 | 仅提示词约束 + 事后 SHA-256 零写入基线校验（无法事前拦截写操作） | 1–4 |
 
 ## 可选本机配置
