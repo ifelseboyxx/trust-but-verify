@@ -18,7 +18,12 @@ if TYPE_CHECKING:
 
 
 def _codex_command(
-    req: AdapterRequest, binary: str, rev_cfg: dict[str, Any] | None, stdin_text: str, notes: list[str]
+    req: AdapterRequest,
+    binary: str,
+    rev_cfg: dict[str, Any] | None,
+    stdin_text: str,
+    notes: list[str],
+    model_args: list[str],
 ) -> tuple[list[str], str, bool]:
     _mode, blocked = pexec.probe_codex_sandbox(binary)
     cfg_fallback = bool((rev_cfg or {}).get("allow_nested_sandbox_fallback"))
@@ -30,6 +35,8 @@ def _codex_command(
         if req.resume_session
         else [binary, "exec", "-C", str(req.repo_root), "--sandbox", effective_sandbox]
     )
+    # Read-only wrappers can validate argument order before forwarding a review.
+    cmd += model_args
     if req.resume_session:
         cmd += ["-c", f'sandbox_mode="{effective_sandbox}"']
     if supplied:
@@ -94,16 +101,15 @@ def run_exec(
     )
     notes: list[str] = []
     supplied = False
+    model_args = ["-m", resolved_model] if resolved_model else []
+    if resolved_effort:
+        model_args += ["-c", f"model_reasoning_effort={json.dumps(resolved_effort)}"]
     if cli == "codex":
-        cmd, stdin_text, supplied = _codex_command(req, binary, rev_cfg, stdin_text, notes)
+        cmd, stdin_text, supplied = _codex_command(req, binary, rev_cfg, stdin_text, notes, model_args)
     else:
-        cmd = _trae_command(req, binary)
+        cmd = _trae_command(req, binary) + model_args
         if req.diff_path and not req.resume_session:
             stdin_text += f"\nRead the assigned patch first: {req.diff_path}\n"
-    if resolved_model:
-        cmd += ["-m", resolved_model]
-    if resolved_effort:
-        cmd += ["-c", f"model_reasoning_effort={json.dumps(resolved_effort)}"]
     cmd += ["-c", 'web_search="disabled"', "-o", str(out_md)]
     if not workspace.is_git_repo(req.repo_root):
         cmd.append("--skip-git-repo-check")

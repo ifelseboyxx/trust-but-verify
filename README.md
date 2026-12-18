@@ -61,30 +61,25 @@ Invoke the skill manually in any language; report headings, prose, and external 
 
 If a nested sandbox blocks shell commands, Codex still reviews the patch, automatically numbered source excerpts and any evidence the Host adds. It keeps your requested model and reasoning effort. The report identifies any gaps in coverage. If Codex fails, the Host reports the failure and only takes over if you explicitly allow a local review.
 
-Sample report excerpt (fixed English status tokens stay greppable in any language):
+To review without the TRAE desktop app, sign in to [TRAE CLI](https://docs.trae.cn/cli_get-started-with-trae-cli) and request `traecli`. Both `traecli` and `codebuddy` follow their own local model settings unless you select a model in your request or [Reviewer config](docs/architecture.md). To check a finding on an unchanged workspace, ask a follow-up in the same conversation.
+
+### Example review and follow-up
+
+In a sample file, the docstring says applicants aged 21 and older qualify. The implementation uses `age > 21`. Here is an excerpt from a review with TRAE CLI.
 
 ```markdown
 ## Provenance
-| Reviewer | Version | Session ID | Model / Effort | Focus (Lenses) | Duration / Steps·Tools / Usage |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| `codex` | `OpenAI Codex v0.176.0` | `0199-abc` | `example-codex (parsed) · high (parsed)` | Code, security & ripple (`code-review`, `security`, `ripple`) | `48.2s / - / -` |
+- Reviewer: `traecli` · `code-review` · `cross-agent`
+- SHA-256 baseline: CLEAN
 
-- **Execution mode**: `cross-agent`
-- **Zero-write baseline**: `CLEAN (git status, refs, and workspace SHA-256 digest unchanged)`
-
-## Verified Findings
-
-### F01 `[P1]` Reject symlink escape before reading diff attachment
-- **Lens / Source**: `security` · `codex` · **`Host-Verified`**
-
-## Unresolved claims
-- `Inconclusive` · `ripple` · A duplicate charge on retry depends on server-side deduplication. Check the API contract.
-
-## Refuted claims
-| Reviewer | Lens | Claim | Local Counter-Evidence |
-| :--- | :--- | :--- | :--- |
-| `codex` | `ripple` | `cleanup` deletes arbitrary directories under `/tmp` | `session_store.py` (`is_safe_temp_dir`) requires `trust-but-verify-*` prefix and `.trust-but-verify-owner.json` marker |
+### F01 [P2] Eligible applicants aged 21 are rejected
+- Host-Verified · gate.py:1 defines an inclusive minimum. At gate.py:4, allowed(21) returns False.
+- Verification: Check that ages 20, 21 and 22 return False, True and True.
 ```
+
+**Does this also reject a 22-year-old?**
+
+No. At `gate.py:4`, `22 > 21` is true. Only the lower boundary is wrong.
 
 ## Deep-Dive Docs
 
