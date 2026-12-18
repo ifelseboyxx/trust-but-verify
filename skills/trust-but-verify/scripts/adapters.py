@@ -1,11 +1,13 @@
-"""Read-only adapter invocations for all 7 trust-but-verify reviewer CLIs."""
+"""Read-only adapter invocations for trust-but-verify reviewer CLIs."""
 
 from __future__ import annotations
 
+import json
 import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -18,8 +20,15 @@ import parsers
 import process_exec as pexec
 import progress
 import registry
+import session_store
 import stream_filters
 import user_config
+
+READ_TOOLS = ("Read", "Grep", "Glob")
+READ_TOOLS_SYSTEM_PROMPT = (
+    "Strictly read-only review mode: inspect repository source "
+    "with Read/Grep/Glob only, make zero modifications, and follow the Output language specified in the Brief."
+)
 
 # A clock can touch prose in languages without spaces between words.
 FOLLOW_UP_CLOCK = re.compile(r"(?<![A-Za-z0-9_./:-])(?:[A-Za-z]+:)?[0-9]{1,2}:[0-9]{2}(?![0-9])")
@@ -51,6 +60,20 @@ class AdapterRequest:
     config_path: Path | None = None
     targets: list[str] = field(default_factory=list)
     model_source: str = ""
+
+    def prompt_with_attachments(self) -> tuple[str, list[str]]:
+        if self.resume_session:
+            return self.followup_text, []
+        if self.brief_path is None:
+            raise ValueError(f"job {self.job_id}: missing valid brief_path")
+        brief, *patches = session_store.stage_attachments(self.work_dir, self.brief_path, self.diff_path)
+        diff_hint = f"Read {patches[0]} first. " if patches else ""
+        prompt = (
+            f"Follow the read-only review Brief at {brief}. {diff_hint}"
+            "Inspect repository source read-only, make zero modifications, "
+            "and follow the Output language specified in the Brief."
+        )
+        return prompt, ["--add-dir", str(brief.parent)]
 
 
 def _optional_str(entry: dict[str, Any], key: str, job_id: str) -> str:
@@ -227,7 +250,8 @@ def _resolve_provenance(
     return "CLI default", "CLI default"
 
 
-def _run_claude(
+def _run_claude_stream(
+    cli: str,
     req: AdapterRequest,
     binary: str,
     timeout_sec: int,
@@ -238,34 +262,34 @@ def _run_claude(
     rev_cfg: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     del local_model, rev_cfg
-    stream_path = req.work_dir / f"claude-stream-{req.job_id}.jsonl"
-    diff_hint = f"Read {req.diff_path} first, " if req.diff_path else ""
-    prompt = (
-        req.followup_text
-        if req.resume_session
-        else (
-            f"Follow the read-only review Brief at {req.brief_path}. {diff_hint}"
-            "inspect repository source read-only, make zero modifications, "
-            "and follow the Output language specified in the Brief."
-        )
-    )
-    cmd = [
-        binary,
-        "-p",
-        prompt,
+    stream_path = req.work_dir / f"{cli}-stream-{req.job_id}.jsonl"
+    cmd = [binary, "-p"]
+    prompt, grants = req.prompt_with_attachments()
+    if cli == "claude":
+        cmd.append(prompt)
+    cmd += [
+        *grants,
         "--tools",
-        "Read,Grep,Glob",
+        ",".join(READ_TOOLS),
         "--permission-mode",
-        "plan",
+        "dontAsk" if cli == "codebuddy" else "plan",
         "--strict-mcp-config",
-        "--add-dir",
-        str(req.work_dir),
         "--append-system-prompt",
-        registry.CLAUDE_APPEND_SYSTEM_PROMPT,
+        READ_TOOLS_SYSTEM_PROMPT,
         "--output-format",
         "stream-json",
         "--verbose",
     ]
+    if cli == "codebuddy":
+        # CodeBuddy 2.191.3 denied headless reads with --tools alone and still exited 0.
+        cmd += [
+            "--agent",
+            "cli",
+            "--setting-sources",
+            "user",
+            "--settings",
+            json.dumps({"disableAllHooks": True, "permissions": {"allow": READ_TOOLS}}),
+        ]
     if resolved_model:
         cmd += ["--model", resolved_model]
     if resolved_effort:
@@ -273,20 +297,27 @@ def _run_claude(
     if req.resume_session:
         cmd += ["--resume", req.resume_session]
 
+    if cli == "codebuddy":
+        cmd += ["--", prompt]
+
     stream_trunc: list[bool] = []
     rc, stderr, timed_out = pexec.run_stream_jsonl(
         cmd,
         cwd=req.repo_root,
-        env=pexec.build_child_env(target_cli="claude"),
+        env=pexec.build_child_env(target_cli=cli),
         out_jsonl=stream_path,
         timeout_sec=timeout_sec,
         transform=stream_filters.strip_claude_line,
         truncated_out=stream_trunc,
         root_dir=req.work_dir,
     )
-    parsed = parsers.parse_claude_stream(rc, timed_out, stream_path)
+    parsed = parsers.parse_claude_stream(rc, timed_out, stream_path, cli=cli)
+    if cli == "codebuddy" and (parsed["permission_denied"] or set(parsed["tools"]) - set(READ_TOOLS)):
+        parsed["status"] = "failed"
+        parsed["anomalies"].append("codebuddy reported denied or out-of-scope tools")
     if stream_trunc:
-        parsed["anomalies"].append("claude stream exceeded byte budget and was truncated")
+        parsed["status"] = "failed"
+        parsed["anomalies"].append(f"{cli} stream exceeded byte budget and was truncated")
     pexec.append_stderr_anomaly(parsed, stderr)
     parsed["version"] = pexec.get_cli_version(binary)
     parsed["notes"] = []
@@ -296,11 +327,12 @@ def _run_claude(
 
 DISPATCH = {
     "codex": codex_adapter.run_codex,
-    "claude": _run_claude,
+    "claude": partial(_run_claude_stream, "claude"),
     "opencode": opencode_adapter.run_opencode,
     "agy": cli_adapters_extra.run_agy,
     "grok": grok_adapter.run_grok,
     "kimi": cli_adapters_extra.run_kimi,
+    "codebuddy": partial(_run_claude_stream, "codebuddy"),
     "mcode": cli_adapters_extra.run_mcode,
 }
 

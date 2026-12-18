@@ -1,6 +1,6 @@
 # trust-but-verify
 
-A user-invoked agent skill for strictly read-only, 16-lens code reviews backed by a SHA-256 Zero-write baseline. It runs out of the box in Local mode inside the Host agent and offers Multi-agent cross-CLI verification with Host-grounding when other Reviewer CLIs are available.
+A user-invoked agent skill for strictly read-only, 18-lens code reviews backed by a SHA-256 Zero-write baseline. It runs out of the box in Local mode inside the Host agent and offers Multi-agent cross-CLI verification with Host-grounding when other Reviewer CLIs are available.
 
 ## Language
 

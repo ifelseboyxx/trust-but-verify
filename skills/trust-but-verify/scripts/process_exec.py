@@ -45,6 +45,7 @@ GIT_DANGEROUS_ENV_VARS = workspace.GIT_DANGEROUS_ENV_VARS
 CLI_PROVIDER_SECRET_VARS: dict[str, tuple[str, ...]] = {
     "codex": ("OPENAI_API_KEY",),
     "claude": ("ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"),
+    "codebuddy": ("CODEBUDDY_API_KEY", "CODEBUDDY_AUTH_TOKEN"),
     "kimi": ("KIMI_API_KEY", "MOONSHOT_API_KEY"),
     "agy": ("GEMINI_API_KEY", "GOOGLE_API_KEY"),
     "mcode": ("MINIMAX_API_KEY",),

@@ -17,6 +17,11 @@ import session_store
 import stream_filters
 
 OPENCODE_SALVAGE_TIMEOUT_SEC = 420
+OPENCODE_REJECTED_CALL = "UnknownError: The user rejected permission to use this specific tool call."
+OPENCODE_TOOL_GUIDANCE = (
+    "Use only read, grep and glob. Bash is unavailable. If a tool is unavailable or denied, "
+    "do not retry it. Finish early using the evidence already gathered."
+)
 OPENCODE_SALVAGE_STEP_DOWN_EFFORTS: frozenset[str] = frozenset({"xhigh", "max"})
 OPENCODE_SALVAGE_EFFORT_ORDER: tuple[str, ...] = ("high", "medium", "low", "none")
 OPENCODE_REASONING_SALVAGE_ORDER: tuple[str, ...] = ("medium", "low", "none", "high", "xhigh")
@@ -94,28 +99,6 @@ def build_opencode_config_json(
     return json.dumps(cfg, ensure_ascii=False, separators=(",", ":"))
 
 
-def _prepare_opencode_attachments(req: Any) -> tuple[list[Path], tuple[Path, ...]]:
-    """Stage job-scoped attachments inside work_dir/oc-<job_id>/ so external_directory stays narrow."""
-    oc_dir = req.work_dir / f"oc-{req.job_id}"
-    if oc_dir.is_symlink():
-        raise ValueError(f"refusing to write through symlink directory: {oc_dir}")
-    oc_dir.mkdir(parents=True, exist_ok=True)
-    attached: list[Path] = []
-    if req.brief_path:
-        text = req.brief_path.read_text(encoding="utf-8", errors="replace")
-        for prefix in {str(req.work_dir), str(req.work_dir.resolve())}:
-            text = text.replace(f"{prefix}/diff.patch", "attached diff.patch")
-            text = text.replace(prefix, "attachment directory")
-        brief_oc = oc_dir / "brief-oc.md"
-        session_store.write_safe_text(brief_oc, text, root_dir=oc_dir)
-        attached.append(brief_oc)
-    if req.diff_path and req.diff_path.is_file():
-        diff_oc = oc_dir / "diff.patch"
-        session_store.write_safe_bytes(diff_oc, req.diff_path.read_bytes(), root_dir=oc_dir)
-        attached.append(diff_oc)
-    return attached, (oc_dir,) if attached else ()
-
-
 def _review_command(
     req: Any, binary: str, title: str, resolved_model: str, effort: str, attached: list[Path]
 ) -> list[str]:
@@ -138,7 +121,7 @@ def _review_command(
         cmd += ["--variant", effort]
 
     if req.resume_session:
-        cmd += ["-s", req.resume_session, "--", req.followup_text]
+        cmd += ["-s", req.resume_session, "--", OPENCODE_TOOL_GUIDANCE + "\n\n" + req.followup_text]
     else:
         for att in attached:
             cmd += ["-f", str(att)]
@@ -148,7 +131,8 @@ def _review_command(
                 "Follow the attached read-only review Brief. Read any attached patch first. "
                 "Read only the attached files and repository source, make zero modifications, "
                 "and follow the Output language specified in the Brief. Prioritize the requested checks. "
-                "Stop exploring in time to write every Lens section. Mark unresolved gaps Uncovered."
+                "Stop exploring in time to write every Lens section. Mark unresolved gaps Uncovered. "
+                + OPENCODE_TOOL_GUIDANCE
             ),
         ]
 
@@ -184,7 +168,10 @@ def run_opencode(
         catalog = models.catalog(binary, [effective_model], oc_local_cfg)
     stream_path = req.work_dir / f"opencode-stream-{req.job_id}.jsonl"
     title = req.title or f"trust-but-verify: {req.job_id}"
-    attached, allow_dirs = ([], ()) if req.resume_session else _prepare_opencode_attachments(req)
+    attached = []
+    if not req.resume_session and req.brief_path:
+        attached = session_store.stage_attachments(req.work_dir, req.brief_path, req.diff_path)
+    allow_dirs = (attached[0].parent,) if attached else ()
     anomalies: list[str] = []
     retry = None
     deadline = time.monotonic() + timeout_sec
@@ -214,6 +201,7 @@ def run_opencode(
         )
         parsed = parsers.parse_opencode_stream(rc, timed_out, stream_path)
         if stream_trunc:
+            parsed["status"] = "failed"
             parsed["anomalies"].append("opencode stream exceeded byte budget and was truncated")
             break
         if (
@@ -234,7 +222,7 @@ def run_opencode(
     parsed["anomalies"][:0] = anomalies
     if retry:
         parsed["retry"] = retry
-    needs_salvage = _recovery_reason(req, parsed, rc)
+    needs_salvage = "" if stream_trunc else _recovery_reason(req, parsed, rc)
     if needs_salvage:
         salvage_note = _salvage_opencode(
             req,
@@ -284,6 +272,14 @@ def _recovery_reason(req: Any, parsed: dict[str, Any], rc: int) -> str:
         if not parsed["steps"]:
             return ""
         if rc or parsed.get("stream_error"):
+            if (
+                rc == 1
+                and parsed.get("unavailable_tool_loop")
+                and parsed["stream_errors"] == [OPENCODE_REJECTED_CALL]
+                and not (req.resume_session or req.previous_digest)
+                and _unfinished(parsed["report"], req.lenses)
+            ):
+                return "unavailable_tool_loop"
             if not _is_reasoning_exhausted(parsed):
                 return ""
             if not parsed["report"]:
@@ -386,6 +382,7 @@ def _salvage_opencode(
     dur = round(time.monotonic() - started, 1)
     salvaged = parsers.parse_opencode_stream(s_rc, s_to, salvage_path)
     if s_trunc:
+        salvaged["status"] = "failed"
         salvaged["anomalies"].append("opencode salvage stream exceeded byte budget and was truncated")
     pexec.append_stderr_anomaly(salvaged, s_err)
     s_anomalies = list(salvaged.get("anomalies", []))

@@ -55,6 +55,7 @@ PROFILES: dict[str, CliProfile] = {
     "agy": CliProfile("agy", extra_bins=("~/.local/bin/agy",)),
     "grok": CliProfile("grok", extra_bins=("~/.grok/bin/grok",)),
     "kimi": CliProfile("kimi", slow_reviewer=True),
+    "codebuddy": CliProfile("codebuddy", experimental=True, extra_bins=("~/.local/bin/codebuddy",)),
     "mcode": CliProfile("mcode", experimental=True, extra_bins=("~/.minimax-code/bin/mcode",)),
 }
 
@@ -118,11 +119,6 @@ disallowedTools:
 Strictly read-only review mode: inspect source text only as
 needed, keep the repository untouched, and follow the Output language specified in the Brief.
 """
-
-CLAUDE_APPEND_SYSTEM_PROMPT = (
-    "Strictly read-only review mode: inspect repository source "
-    "with Read/Grep/Glob only, make zero modifications, and follow the Output language specified in the Brief."
-)
 
 MCODE_APPEND_SYSTEM_PROMPT = (
     "Strictly read-only review mode: inspect source text and "
@@ -439,10 +435,13 @@ def probe_local_cli(cli: str, *, offline: bool = False, cfg: dict[str, Any] | No
         data = _load_toml(Path.home() / ".codex" / "config.toml")
         local_model = str(data.get("model") or "")
         local_effort = str(data.get("model_reasoning_effort") or "")
-    elif name == "claude":
-        data = _read_json_file(Path.home() / ".claude" / "settings.json")
+    elif name in ("claude", "codebuddy"):
+        config_dir = Path.home() / f".{name}"
+        if name == "codebuddy" and (custom_dir := os.environ.get("CODEBUDDY_CONFIG_DIR")):
+            config_dir = Path(custom_dir).expanduser()
+        data = _read_json_file(config_dir / "settings.json")
         local_model = str(data.get("model") or "") if isinstance(data.get("model"), str) else ""
-        raw_eff = data.get("effortLevel") or data.get("effort")
+        raw_eff = data.get("reasoningEffort") if name == "codebuddy" else data.get("effortLevel") or data.get("effort")
         local_effort = str(raw_eff) if isinstance(raw_eff, str) else ""
     elif name == "kimi":
         data = _load_toml(Path.home() / ".kimi-code" / "config.toml")

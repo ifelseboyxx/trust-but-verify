@@ -22,6 +22,10 @@ uvx ruff@0.17.7 check skills scripts tests
 uvx ruff@0.17.7 format --check skills scripts tests
 ```
 
+## Review cases and upstream changes
+
+Share a review scenario with the input and the decision you expected. A link or a small example is enough to start. Follow [review maintenance](docs/agents/review-maintenance.md) to compare upstream changes, reproduce misses or false positives and choose where a fix belongs.
+
 ## Guidelines
 
 - Keep `skills/trust-but-verify/` strictly free of third-party dependencies, hardcoded model versions, and private environment couplings.

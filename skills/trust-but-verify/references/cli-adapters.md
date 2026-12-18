@@ -2,7 +2,7 @@
 
 Command construction, read-only guards, stream stripping, wall-clock timeouts, SHA-256 **Zero-write baseline** checks, and Provenance parsing live in [scripts/audit_runner.py](../scripts/audit_runner.py) and [scripts/adapters.py](../scripts/adapters.py). Consult this reference for Reviewer capabilities, anti-same-source defaults, Review depth mapping, optional user config, and the `jobs.json` contract.
 
-## 1. Seven Reviewer CLIs
+## 1. Reviewer CLIs
 
 Read-only flags apply to a single invocation only; global CLI configs stay untouched. Zero models are hardcoded—model and standard effort follow each user's local CLI unless overridden in chat or optional user config.
 
@@ -14,6 +14,7 @@ Read-only flags apply to a single invocation only; global CLI configs stay untou
 | `agy` | Official | `--mode plan --disable-slash-commands --settings <path>` denying writes, web, subagents, workflows, and `mcp(*)`; read-only command regex allowlist | 1–4 | 900s (3+ Lenses: 1500s) | Parses `-<effort>` and `(<effort>)` model suffixes; omits `--effort` when model encodes effort |
 | `grok` | Official | `--permission-mode plan --tools read_file,grep,list_dir --deny MCPTool` with web search, memory and subagents disabled | 1–4 | 1500s | Uses one `--prompt-file` for the Brief and patch, or the session Follow-up. Inspect `stop_reason` on early termination. Only final text supplies review evidence. |
 | `kimi` | Official (**Slow reviewer**) | Cold review injects `--agent-file` (`trust-but-verify-reviewer`) disabling write/shell/web/subagent tools; `-S` Follow-up omits `--agent-file` (Kimi CLI forbids combining them) and inherits the session profile | **1–2** | 1800s | Lacks `--no-mcp` (global MCPs can slow turns) and CLI effort flag; effort requests log `local config (<depth> ignored)`; use the session-less Follow-up form if strict profile re-assertion is required |
+| `codebuddy` | Experimental | `--agent cli --tools Read,Grep,Glob --permission-mode dontAsk --strict-mcp-config --setting-sources user` with a per-run read allowlist and hooks disabled | 1–4 | 900s (3+ Lenses: 1500s) | Select by name, alias or configured preference. Use the CLI default or an exact ID from `codebuddy --help`. Reapply the same restrictions on `--resume`. |
 | `mcode` (`minimax`) | Experimental | Prompt guard + post-run SHA-256 **Zero-write baseline** only (cannot block writes upfront) | 1–4 | 900s (3+ Lenses: 1500s) | Clamps `--effort` to `effortOptions` in `~/.minimax/config.yaml` when declared; inform users upfront that writes are checked post-run only |
 
 ## 2. Execution Mode Routing, Review Depth, and Provenance
@@ -26,7 +27,7 @@ Run `probe` once as a standalone command. Pass requested names and aliases verba
 python3 <skill_dir>/scripts/audit_runner.py probe [--cli codex,claude,opencode] [--offline]
 ```
 
-- **Reviewer priority for an explicit external request without a named Reviewer**: Select the first installed non-self Reviewer in this order. Use `host_preferred_reviewer.<host>` first, then `claude` followed by `agy` for a Codex Host, or `codex` for other Hosts. Then use the first remaining non-self Reviewer in the table above. If none is available, report the gap and review locally unless the user forbids substitution. A configured preference alone never initiates external review.
+- **Reviewer priority for an explicit external request without a named Reviewer**: Select the first installed non-self Reviewer in this order. Use `host_preferred_reviewer.<host>` first, then `claude` followed by `agy` for a Codex Host, or `codex` for other Hosts. Then use the first remaining non-self Reviewer in the table above, skipping `codebuddy` unless explicitly selected. If none is available, report the gap and review locally unless the user forbids substitution. A configured preference alone never initiates external review.
 - **Review depth** (adjusts reasoning effort only, leaving the model unchanged):
   - `light` -> `low`
   - `standard` -> follow user config `effort`, or omit the effort flag to follow local CLI config
@@ -79,8 +80,12 @@ Use `user_config` from the probe. The runner honors `$XDG_CONFIG_HOME` and works
 
 - **`kimi` slow sessions**: Cap at 1–2 Lenses per Batch; on timeout, `stream-json` preserves partial output as `timeout_partial`.
 - **Timeouts** apply per Batch. The first matching rule wins. Use an explicit Batch `timeout_sec`, then the Reviewer setting, then 1800s for slow reviewers, 1500s for Grok, OpenCode or three or more Lenses, and 900s otherwise. Honor user limits. Leave the estimate out of `jobs.json` so a larger Batch gets its full budget.
-- **OpenCode** stages attachments in `work_dir/oc-<job_id>/` and restricts external reads to that folder. Batches share one model discovery per provider. A startup model lookup failure before any review activity allows one metadata refresh and retry within the original timeout.
-- **OpenCode salvage**: OpenCode allows up to 24 steps per round. The runner resumes the same session once without tools (up to 420s extra) after an empty timeout, an empty normal exit or reasoning-exhausted cutoff after completed steps, or a Cold review with missing or malformed sections. Explicit `Uncovered` sections signal missing evidence and remain unsalvaged. Salvage steps `--variant` down on `xhigh` or `max` runs and strictly below the round-1 tier after a reasoning-exhausted cutoff (selecting a declared `low`, `none`, or `medium` variant when round-1 omitted `--variant`), otherwise keeping the round-1 setting. Any passed variant is recorded in `salvage.effort`, and step-downs are logged in `notes`.
+- **Attachments**. Claude, CodeBuddy, agy and Kimi pass only a fresh `work_dir/attachments-*/` directory to `--add-dir`. OpenCode uses the same scope for external reads. It contains the assigned Brief and optional patch. Session resumes request no new attachment grant.
+- **Stream limits**. Claude, CodeBuddy, Kimi and OpenCode fail the affected round if the runner truncates a JSONL line or stream. Exclude that round from coverage. A truncated OpenCode stream cannot trigger salvage or supply recovered sections.
+- **OpenCode** Batches share one model discovery per provider. A startup model lookup failure before any review activity allows one metadata refresh and retry within the original timeout.
+- **OpenCode salvage**. OpenCode allows 24 steps per round. The runner can resume the same session once without tools for up to 420s extra. Triggers include an empty timeout, an empty normal exit or reasoning cutoff after completed steps, and missing or malformed Cold review sections after a normal exit or partial timeout. Explicit `Uncovered` sections remain gaps.
+- **OpenCode permission errors**. The runner requests `read`, `grep` and `glob` only. A denial stops the review except for `unavailable_tool_loop`. This trigger requires a Cold review with unfinished sections, a completed step and a successful read or grep. In that session, two consecutive completed `invalid` calls must identify unavailable Bash immediately before the sole terminal rejection and exit code 1. The same one-time salvage uses existing evidence. Never retry Bash or loosen permissions.
+- **Salvage effort**. The runner lowers `--variant` on `xhigh` or `max` runs and after a reasoning cutoff when a lower declared tier exists. For a reasoning cutoff without a first-round variant it tries a declared `low`, `none` or `medium`. Otherwise it keeps the original setting. Check `salvage.effort` and `notes` for the applied variant and any step-down.
 - **Zero-write baseline scope**: Hashes Git `HEAD`, `git status --porcelain -uall`, staged and unstaged diffs, `git show-ref` (all branches/tags), and untracked file contents (or full directory walk outside Git repos). Excludes `.gitignore`d untracked files and directories and external symlink targets; any capture error fails closed as `DIRTY`.
 
 ## 5. `jobs.json` Contract and Runner Output Fields

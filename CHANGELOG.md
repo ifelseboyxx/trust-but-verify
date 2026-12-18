@@ -4,6 +4,28 @@ All notable changes to `trust-but-verify` are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [0.5.0] - 2026-12-18
+
+### Added
+
+- Experimental CodeBuddy Reviewer with local model and effort discovery, read-only tool selection and session Follow-ups. Rename any existing `codebuddy` alias before upgrading. A collision with this built-in name invalidates the optional user config.
+- The on-demand `web-performance` Lens checks page speed and Core Web Vitals claims against source, lab traces and field data.
+- The on-demand `app-ui` Lens checks native controls, navigation, OS permissions, lifecycle and system integrations. WebView page reviews use `web-ui`. Reviews spanning the host and page share interaction checks.
+- A maintainer guide tracks upstream revisions and review cases with failing, clean and insufficient-evidence inputs.
+
+### Changed
+
+- Check shared actions across native app entry points, CLI output through its consumer, interrupted transitions and keyboard access after layout shifts. Load motion criteria for transitions or animated feedback. Check final task status after partial output and effective access scope per worker or turn.
+
+### Fixed
+
+- Exclude truncated Claude, CodeBuddy, Kimi and OpenCode event streams from coverage, including OpenCode salvage.
+- Scope attachment grants to the assigned Brief and optional patch per invocation across Claude, CodeBuddy, agy, Kimi and OpenCode.
+- Remove the stale CLI count from `probe --help`.
+- OpenCode reviews now name the allowed inspection tools. If repeated unavailable Bash calls trigger a terminal denial after successful reads, a Cold review can finish missing sections once with all tools disabled. Other permission denials stop the run.
+
 ## [0.4.1] - 2026-12-16
 
 ### Changed

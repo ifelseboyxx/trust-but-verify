@@ -8,6 +8,8 @@
 
 ## Pre-Release Manual Smoke Checklist
 
+Check whether an [upstream comparison](docs/agents/review-maintenance.md#compare-upstreams) is due before reviewing the release.
+
 CI verifies the Python 3.9–3.14 test matrix, Ruff lint and format checks, skill structure, bilingual docs and SVG asset parity, and `claude plugin validate .`. Before tagging a release, manually verify on a clean environment:
 
 1. **Install channels**:
@@ -18,7 +20,7 @@ CI verifies the Python 3.9–3.14 test matrix, Ruff lint and format checks, skil
    - **Codex**: with another Reviewer installed, invoke `$trust-but-verify review my uncommitted changes` on a changed workspace. Check for a local review with a `CLEAN` baseline and no mode prompt.
    - **Nested sandbox.** In Claude Code with `nested_sandbox_blocked: true` and no sandbox opt-in, request a Codex review with a specific model and effort. Verify that Codex receives the scoped patch and source excerpts via stdin with shell commands disabled and `--sandbox read-only`. Check for the requested model and effort, `cross-agent` coverage, any evidence gaps and a `CLEAN` baseline without a prompt. Simulate a failed Codex invocation and check that the Host reports failure without taking over.
 3. **Reviewers**:
-   - Live smoke run on each official Reviewer (`codex`, `claude`, `opencode`, `agy`, `grok`, `kimi`) and probe/smoke check on experimental `mcode`.
+   - Live smoke run on each official Reviewer (`codex`, `claude`, `opencode`, `agy`, `grok`, `kimi`) and probe/smoke checks on experimental `mcode` and `codebuddy`. For CodeBuddy, verify a Cold review reads both the Brief and a synthetic source file, then resume the same session on the unchanged target. Check the model, verdict and both baselines.
    - Record verified versions in the GitHub Release notes (`Tested with` section if desired).
 
 ## Release Steps

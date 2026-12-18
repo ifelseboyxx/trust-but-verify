@@ -1,10 +1,10 @@
-# What `trust-but-verify` Verifies: 16 Named Lenses
+# What `trust-but-verify` Verifies: 18 Named Lenses
 
 [Back to README](../README.md) | English | [简体中文](lenses.zh-CN.md)
 
-`trust-but-verify` inspects code diffs, design docs, frontend UIs, and repository history across **4 categories and 16 named Lenses**. Each Lens lives in `skills/trust-but-verify/references/lenses-*.md` with its own checklist and exit criterion, loaded on demand only when active in the current turn.
+`trust-but-verify` inspects code diffs, design docs, web and native apps, and repository history across **4 categories and 18 named Lenses**. Each Lens lives in `skills/trust-but-verify/references/lenses-*.md` with its own checklist and exit criterion, loaded on demand only when active in the current turn.
 
-![What trust-but-verify verifies: 16 Named Lenses](../assets/lenses.svg)
+![What trust-but-verify verifies: 18 Named Lenses](../assets/lenses.svg)
 
 ## Core Engineering (4)
 
@@ -12,9 +12,9 @@ These four Lenses support **live upstream skill composition**. When matching thi
 
 | Lens | Focus |
 | :--- | :--- |
-| `code-review` | Logic defects, edge cases, repository coding standards, and spec compliance (reported as separate `Standards` and `Spec` axes) |
-| `security` | Auth and authorization, input validation, sensitive data handling, trust boundaries, STRIDE threat modeling, and full-stack vulnerabilities |
-| `web-ui` | Frontend UI quality, semantic HTML, accessibility, keyboard focus, form semantics, layout stability, and interaction standards |
+| `code-review` | Check logic and edge cases. Verify the CLI output contract on success and failure. Trace stdout, stderr and exit codes through the caller. For streaming or asynchronous results, check how the caller determines final task status after partial output. Report `Standards` and `Spec` separately. |
+| `security` | Check authorization, input validation, sensitive data and trust boundaries using STRIDE. Compare each worker’s or turn’s access scope with the intended files or records. Distinguish a grant from an actual read. |
+| `web-ui` | DOM semantics, keyboard access, browser history, focus recovery and layout with long or late content, including H5 pages inside a WebView |
 | `architecture` | Module boundaries, dependency direction, deep-module seams, and structural soundness checked against `GLOSSARY.md` and ADRs |
 
 ### Standard Local Skill Resolution Order
@@ -36,7 +36,7 @@ Checked in order (first match wins):
 | `first-principles` | First-principles root-cause audit challenging foundational assumptions and exposing band-aid patches |
 | `alternatives` | Surfaces hidden premises and contrasts three structurally distinct architectural trade-offs |
 | `reframe` | Challenges problem framing to verify whether the chosen mechanism drifted away from the real goal |
-| `ripple` | Blast-radius analysis tracing cross-module coupling, caller contracts, and second/third-order cascades |
+| `ripple` | Trace effects across modules. Compare guards and side effects across entry points such as buttons, shortcuts, API calls and scheduled tasks. |
 | `cross-domain` | Compares the sub-problem against proven mechanisms from adjacent engineering domains |
 | `adversarial` | Red-team falsification hunting concrete counterexamples, concurrency races, and extreme failure modes |
 | `cognitive` | Next-day maintainer cognitive load audit spotting confusing names, shallow hops, and tribal knowledge |
@@ -51,20 +51,28 @@ Checked in order (first match wins):
 
 After capturing the baseline, the Host gathers Git or PR evidence for the selected window and includes the same sample in relevant Briefs. When PR data is unavailable, local merges are labeled as a proxy. Checks without sufficient data are reported as uncovered.
 
-## Product Experience (2)
+## Product Experience (4)
 
 | Lens | Focus |
 | :--- | :--- |
-| `ux-friction` | Eight-point UX friction audit covering operational cost, hidden defaults, error clarity, and reversibility |
-| `motion` | State-transition motion audit inspecting animations, transitions, interruptibility, `prefers-reduced-motion`, and interaction feedback |
+| `ux-friction` | Unnecessary steps, hidden defaults, undo and error recovery across web and native app flows |
+| `motion` | Interrupt or reverse a transition and check the final state, keyboard focus and reduced-motion behavior |
+| `app-ui` | Native controls, navigation, OS permissions, lifecycle and state restoration, window focus, system accessibility settings and integration callbacks |
+| `web-performance` | Check loading, responsiveness and layout stability claims against the available evidence for the target URL and device class |
+
+For a claim that mobile checkout loads faster, a diff can suggest a cause and a lab trace can show what happened in one test. To assess the impact on users, compare before-and-after field data for the checkout URL on mobile. Origin-wide data alone leaves the checkout claim unverified.
 
 ## Scenario Auto-Routing
 
-Name any Lens IDs directly in your prompt, or let the skill auto-select Lenses by scenario:
+You can name specific Lenses or say “motion only”. Otherwise the Host selects Lenses by review goal and counts each Lens once across matching scenarios.
+
+Choose by the behavior being reviewed. For a platform-specific question, use only its Lens. In a hybrid editor, `web-ui` checks the page's back link and browser history. `app-ui` checks how the host handles system Back. If both are in scope, combine the two rows. `ripple` compares the two paths for unsaved edits, and `ux-friction` checks whether users can cancel and continue editing. Count any shared defect once.
 
 | Review scenario | Default Lenses | Conditional additions |
 | :--- | :--- | :--- |
-| Code or branch diff | `code-review`, `ripple` | Add `security` when touching input parsing, auth, file/path ops, external integrations, or sensitive data |
+| Code or branch diff, CLI or API contract | `code-review`, `ripple` | Add `security` when touching input parsing, auth, file/path operations, external integrations, or sensitive data |
 | Design, spec, or refactor | `reframe`, `adversarial`, `ripple` | Add `architecture` for core module boundaries; add `alternatives` when option trade-offs matter |
-| Frontend UI or interaction | `web-ui`, `ux-friction` | Add `motion` when touching transitions, modals, state changes, or feedback |
+| Web / H5 | `web-ui`, `ux-friction` | Add `motion` for animated feedback or transitions and `ripple` for shared entry points |
+| Native app interaction | `app-ui`, `ux-friction`, `ripple` | Add `motion` for transitions or animated feedback |
+| Web speed, Core Web Vitals or a web performance claim | `web-performance` | Add UI Lenses only for separate interaction concerns |
 | Repo health or retrospective | `cognitive`, `archaeology`, `rework-retro` | Add `pr-velocity` when given a time window and GitHub PRs exist |

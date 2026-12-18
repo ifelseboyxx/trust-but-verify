@@ -127,6 +127,22 @@ def validate_workdir_file(raw_path: str, work_dir: Path, field_name: str, job_id
     return resolved
 
 
+def stage_attachments(work_dir: Path, brief: Path, diff: Path | None) -> list[Path]:
+    """Give each invocation a fresh read scope, including when a job ID is reused."""
+    directory = Path(tempfile.mkdtemp(prefix="attachments-", dir=work_dir))
+    staged = [directory / "brief.md"]
+    text = brief.read_text(encoding="utf-8", errors="replace")
+    if diff is not None:
+        staged.append(directory / "diff.patch")
+        write_safe_bytes(staged[1], diff.read_bytes(), root_dir=work_dir)
+        for path in {str(diff), str(diff.resolve())}:
+            text = text.replace(path, "attached diff.patch")
+    for prefix in {str(work_dir), str(work_dir.resolve())}:
+        text = text.replace(prefix, "attachment directory")
+    write_safe_text(staged[0], text, root_dir=work_dir)
+    return staged
+
+
 def save_baseline(work_dir: Path, repo_root: Path, baseline: dict[str, Any]) -> Path:
     stamped = dict(baseline)
     stamped["repo_root"] = str(repo_root.resolve())

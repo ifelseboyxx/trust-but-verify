@@ -39,6 +39,8 @@ def strip_claude_line(raw_line: str) -> str | None:
     obj = _parse_json_line(raw_line)
     if obj is None or obj.get("type") not in ("system", "assistant", "result"):
         return None
+    if obj["type"] == "result" and "permission_denials" in obj:
+        obj["permission_denials"] = bool(obj["permission_denials"])
     if obj["type"] == "assistant":
         msg = obj.get("message") if isinstance(obj.get("message"), dict) else {}
         content = msg.get("content")
@@ -71,14 +73,23 @@ def strip_opencode_line(raw_line: str) -> str | None:
     if obj["type"] == "tool_use":
         part = obj.get("part") if isinstance(obj.get("part"), dict) else {}
         state = part.get("state") if isinstance(part.get("state"), dict) else {}
-        return _dumps_compact(
-            {
-                "type": "tool_use",
-                "timestamp": obj.get("timestamp"),
-                "sessionID": obj.get("sessionID"),
-                "tool": part.get("tool"),
-                "status": state.get("status"),
-                "error": state.get("error"),
-            }
-        )
+        event = {
+            "type": "tool_use",
+            "timestamp": obj.get("timestamp"),
+            "sessionID": obj.get("sessionID"),
+            "tool": part.get("tool"),
+            "status": state.get("status"),
+            "error": state.get("error"),
+        }
+        # OpenCode wraps an unavailable tool as a completed "invalid" call.
+        if event["tool"] == "invalid" and event["status"] == "completed":
+            inputs = state.get("input")
+            reason = inputs.get("error") if isinstance(inputs, dict) else None
+            if (
+                isinstance(reason, str)
+                and inputs.get("tool") == "bash"
+                and reason.startswith("Model tried to call unavailable tool 'bash'. Available tools:")
+            ):
+                event["unavailable_tool"] = "bash"
+        return _dumps_compact(event)
     return _dumps_compact(obj)

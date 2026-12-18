@@ -82,6 +82,96 @@ class OpenCodeSalvageTests(unittest.TestCase):
                 progress.observer.reset(tok)
             return result, seen_cmds, events_log
 
+    def test_truncated_round_cannot_supply_coverage_or_start_salvage(self) -> None:
+        def replay(cmd, *, out_jsonl, truncated_out, **kwargs):
+            events = [{"type": "step_finish", "sessionID": "s"}]
+            if "-s" in cmd or phase != "salvage":
+                events.append({"type": "text", "sessionID": "s", "part": {"text": GOOD_SEC}})
+                truncated_out.append(True)
+            out_jsonl.write_text("\n".join(map(json.dumps, events)), encoding="utf-8")
+            return 0, "", False
+
+        for phase, lenses in (("first", ["security"]), ("partial", ["security", "ripple"]), ("salvage", ["security"])):
+            with self.subTest(phase=phase):
+                result, cmds, _ = self._run_opencode_case(stream_fn=replay, lenses=lenses)
+                self.assertEqual(len(cmds), 2 if phase == "salvage" else 1)
+                self.assertEqual(dispatch.coverage([result])["security"]["complete"], [])
+                self.assertEqual(result.get("salvage", result)["status"], "failed")
+
+    def test_unavailable_bash_loop_replays_only_with_read_evidence_and_unfinished_cold_lenses(self) -> None:
+        def tool(name, status="completed", **inputs):
+            state = {"status": status, "input": inputs, "output": "PRIVATE"}
+            return {"type": "tool_use", "sessionID": "s", "part": {"tool": name, "state": state}}
+
+        reason = "Model tried to call unavailable tool 'bash'. Available tools: PRIVATE"
+        invalid = tool("invalid", tool="bash", error=reason, command="PRIVATE")
+        step = {"type": "step_finish", "sessionID": "s"}
+        message = "The user rejected permission to use this specific tool call."
+        denial = {
+            "type": "error",
+            "sessionID": "s",
+            "error": {"name": "UnknownError", "data": {"message": message}},
+        }
+        quota = dict(denial, error={"name": "APIError", "message": "HTTP 429 quota exceeded"})
+        report = {"type": "text", "sessionID": "s", "part": {"text": GOOD_SEC}}
+        loop = [invalid, invalid, denial]
+        baseline = [tool("read")] + [step] * 13
+        question = "Re-check a.py:12"
+
+        def replay(cmd, *, out_jsonl, transform, env, **kwargs):
+            if "-s" in cmd and not options.get("resume_session"):
+                self.assertEqual(cmd[cmd.index("-s") + 1], "s")
+                self.assertEqual(json.loads(env["OPENCODE_CONFIG_CONTENT"])["permission"], {"*": "deny"})
+                self.assertTrue(cmd[-1].endswith("Lens IDs: security"))
+                events = [step, report]
+                code = 0
+            else:
+                events = trace
+                code = rc
+            stream = "\n".join(transform(json.dumps(e)) for e in events)
+            self.assertNotIn("PRIVATE", stream)
+            out_jsonl.write_text(stream, encoding="utf-8")
+            return code, "", False
+
+        for label, trace, rc, options, recover in (
+            ("empty", baseline + loop, 1, {}, True),
+            (
+                "partial",
+                [tool("grep"), step, dict(report, part={"text": GOOD_RIP})] + loop,
+                1,
+                {"lenses": ["ripple", "security"]},
+                True,
+            ),
+            ("no evidence", [step] + loop, 1, {}, False),
+            ("failed read", [tool("read", "error"), step] + loop, 1, {}, False),
+            ("direct denial", baseline + [denial], 1, {}, False),
+            ("one invalid", baseline + [invalid, denial], 1, {}, False),
+            ("different steps", baseline + [invalid, step, invalid, denial], 1, {}, False),
+            ("different session", baseline + [invalid, dict(invalid, sessionID="t"), denial], 1, {}, False),
+            ("other invalid", baseline + [tool("invalid", tool="bash"), invalid, denial], 1, {}, False),
+            ("mixed errors", baseline + [quota] + loop, 1, {}, False),
+            ("later event", baseline + loop + [step], 1, {}, False),
+            ("other exit", baseline + loop, 2, {}, False),
+            ("complete", baseline + [report] + loop, 1, {}, False),
+            ("digest", baseline + loop, 1, {"previous_digest": "prior report"}, False),
+            ("resumed", baseline + loop, 1, {"resume_session": "s", "followup_text": question}, False),
+        ):
+            with self.subTest(label=label):
+                result, commands, _ = self._run_opencode_case(stream_fn=replay, **options)
+                self.assertEqual(len(commands), 2 if recover else 1)
+                if recover:
+                    self.assertEqual(result["salvage"]["trigger"], "unavailable_tool_loop")
+                    self.assertEqual(result["exit_code"], 1)
+                    self.assertEqual(result["status"], "success")
+                    self.assertIn(message, str(result["anomalies"]))
+                    self.assertIn("unavailable: bash", str(result["anomalies"]))
+                else:
+                    self.assertEqual(result["status"], "failed")
+                if options.get("resume_session"):
+                    self.assertTrue(commands[0][-1].endswith(question))
+                self.assertIn("read, grep", commands[0][-1])
+                self.assertIn("bash", commands[0][-1].lower())
+
     def test_stream_error_with_exit_zero_fails_and_salvage_stream_error_is_caught(self) -> None:
         auth_err = {
             "type": "error",
