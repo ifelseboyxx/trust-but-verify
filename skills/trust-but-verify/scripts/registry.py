@@ -218,8 +218,7 @@ def resolve_binary(cli: str, cfg: dict[str, Any] | None = None) -> str | None:
 
 def is_slow_reviewer(cli: str, model: str = "", cfg: dict[str, Any] | None = None) -> bool:
     name = canonical_cli(cli, cfg)
-    profile = PROFILES.get(name)
-    if profile and profile.slow_reviewer:
+    if (profile := PROFILES.get(name)) and profile.slow_reviewer:
         return True
     rev_cfg = ((cfg or {}).get("reviewers") or {}).get(name) or {}
     if isinstance(rev_cfg.get("lens_budget"), int) and rev_cfg["lens_budget"] <= SLOW_REVIEWER_MAX_LENSES:
@@ -227,26 +226,28 @@ def is_slow_reviewer(cli: str, model: str = "", cfg: dict[str, Any] | None = Non
     return user_config.matches_slow_pattern(model, cfg or {})
 
 
-def lens_budget_for(cli: str, model: str = "", cfg: dict[str, Any] | None = None) -> int:
+def lens_budget_for(cli: str, model: str = "", cfg: dict[str, Any] | None = None, *, whole_repo: bool = False) -> int:
     name = canonical_cli(cli, cfg)
+    if whole_repo and name == "traecli":
+        return 1
     cap = SLOW_REVIEWER_MAX_LENSES if is_slow_reviewer(name, model, cfg) else NORMAL_MAX_LENSES
     rev_cfg = ((cfg or {}).get("reviewers") or {}).get(name) or {}
-    if isinstance(rev_cfg.get("lens_budget"), int):
-        return min(rev_cfg["lens_budget"], cap)
-    return cap
+    budget = rev_cfg.get("lens_budget")
+    return min(budget, cap) if isinstance(budget, int) else cap
 
 
 def resolve_timeout(
-    cli: str, model: str, lens_count: int, cfg: dict[str, Any], explicit: int | None
+    cli: str, model: str, lens_count: int, cfg: dict[str, Any], explicit: int | None, *, whole_repo: bool = False
 ) -> tuple[int, str]:
     if explicit is not None:
         return explicit, "explicit"
     name = canonical_cli(cli, cfg)
-    configured = cfg.get("reviewers", {}).get(name, {}).get("timeout_sec")
-    if configured is not None:
+    if (configured := cfg.get("reviewers", {}).get(name, {}).get("timeout_sec")) is not None:
         return configured, "user config"
     if is_slow_reviewer(name, model, cfg):
         return SLOW_TIMEOUT_SEC, "slow_reviewer"
+    if whole_repo and name == "traecli":
+        return EXTENDED_TIMEOUT_SEC, "whole_repo"
     if name in ("grok", "opencode"):
         return EXTENDED_TIMEOUT_SEC, "cli_default"
     if lens_count >= EXTENDED_LENS_COUNT:

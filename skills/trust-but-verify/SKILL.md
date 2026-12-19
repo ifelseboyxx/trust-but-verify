@@ -15,7 +15,7 @@ Follow Steps 1–6 in order. Satisfy each `Done when` gate before advancing, or 
 Lock these inputs in order. Once scope is clear, choose the mode, Reviewer and sandbox policy without prompting.
 
 1. **Scope** (first non-empty match wins; if all four are empty, ask for scope in a single confirmation):
-   1. Explicit files, directories, specs, commit range, or time window named by the user;
+   1. The whole repository, files, directories, specs, commit range, or time window named by the user;
    2. Targets just discussed or modified in the current conversation;
    3. Uncommitted working tree changes (`git status --porcelain` non-empty -> `HEAD` plus untracked files);
    4. Current branch changes against the default branch (`BRANCH` -> `<default-branch>...HEAD`).
@@ -28,7 +28,7 @@ Lock these inputs in order. Once scope is clear, choose the mode, Reviewer and s
    - Default to Local mode. Skip CLI discovery. Prefer a fresh read-only native subagent (`local-subagent`), otherwise use `local-inline`.
    - Use `cross-agent` for named Reviewers or aliases, requests for external review, and Follow-ups on external findings.
 4. **Run mode**: For a question about a just-reported external finding, carry its Reviewer and Lens into Step 3 as a candidate **Follow-up**. Otherwise start a **Cold review** in a fresh session. After fixes, include settled decisions and items to spot-check under `Prior Decisions / Wontfix`.
-5. **External assignments only**: Follow [Reviewer resolution](references/cli-adapters.md#reviewer-resolution) to run `probe` once, select Reviewers, and determine model and Review depth. For `nested_sandbox_blocked: true`, keep Codex in Branch A and follow the [nested sandbox procedure](references/cli-adapters.md#nested-sandbox-procedure).
+5. **External assignments only**: Follow [Reviewer resolution](references/cli-adapters.md#reviewer-resolution) to run `probe` once, select Reviewers, and determine model and Review depth. For `nested_sandbox_blocked: true`, keep Codex or TRAE CLI in Branch A and follow the [nested sandbox procedure](references/cli-adapters.md#nested-sandbox-procedure).
 
 Done when: scope, Output language, Execution mode and run mode are set, pending the Follow-up digest check. Each requested Reviewer has resolved settings or a documented gap.
 
@@ -56,13 +56,13 @@ Load only the Lens reference file(s) owning this turn's selected Lenses:
 - **Engineering governance & retro (3)** — `archaeology`, `pr-velocity`, `rework-retro` -> [references/lenses-audit.md](references/lenses-audit.md)
 - **Product experience (4)** — `ux-friction` and `motion` use [shared interactions](references/lenses-product.md). Load [native platform checks](references/lenses-app-ui.md) only for `app-ui` and [performance evidence](references/lenses-web-performance.md) only for `web-performance`.
 
-Group orthogonal Lenses into parallel Batches. Assign up to four Lenses per local subagent. For external Batches, use the [Reviewer budget](references/cli-adapters.md#reviewer-resolution). Defer history and PR sampling until Step 3.
+Group orthogonal Lenses into parallel Batches. Assign up to four Lenses per local subagent. For external Batches, use the [Reviewer budget](references/cli-adapters.md#reviewer-resolution). For a whole-repository Cold review with `traecli` or its aliases, use the probe's `whole_repo` budget and one Lens per Brief. For broad `security` reviews, [split independent trust boundaries](references/cli-adapters.md#whole-repository-trae-cli-security). Defer history and PR sampling until Step 3.
 
 Done when: each requested concern maps to a Lens or a documented gap, each selected Lens has a Batch within budget, and each Core engineering Lens has a local skill or offline baseline.
 
 ## 3. Prepare Read-Only Workspace and Briefs
 
-Capture the baseline. Supply `--diff` only for change reviews. Use `--paths` to narrow a diff. For files, specs or history, list the targets directly in the Brief.
+Capture the baseline. Supply `--diff` only for change reviews. Use `--paths` to narrow a diff. For a whole repository, files, specs or history, list the targets directly in the Brief.
 
 ```bash
 python3 <skill_dir>/scripts/audit_runner.py prepare \
@@ -78,7 +78,7 @@ After `prepare` succeeds, include supplied traces or measurements for performanc
 
 For `local-inline`, use the selected checklists directly. For each new Cold review session with a Reviewer or subagent, write `brief-<batch-id>.md` in `work_dir` using the [Brief template](references/report-format.md#1-external-brief-template-cold-review), assigned criteria and supporting facts. Include `diff.path` only when present.
 
-For external Batches only, follow [Batch inputs](references/cli-adapters.md#batch-inputs) to write `jobs.json` with accurate model provenance. For Codex without shell access, supply [patch and source evidence](references/cli-adapters.md#nested-sandbox-procedure).
+For external Batches only, follow [Batch inputs](references/cli-adapters.md#batch-inputs) to write `jobs.json` with accurate model provenance. Set `"whole_repo": true` on each whole-repository TRAE CLI Cold review Batch. For Codex or TRAE CLI without shell access, supply [patch and source evidence](references/cli-adapters.md#nested-sandbox-procedure) and list key files in `targets` in priority order.
 
 Done when: `prepare` succeeded, every Batch has its inputs, and every Follow-up has a matching digest. On exit `3`, halt and report the baseline failure.
 
@@ -108,7 +108,7 @@ Done when: startup and actionable failures reported, every Batch has a terminal 
 
 ## 5. Grounding and Convergence
 
-- **Cold review**: For each Lens, start with the Batch IDs in `coverage[lens].complete` and any local checks. Credit each assignment only if its own evidence satisfies every Lens exit criterion. Mark gaps `Uncovered` with the missing evidence. Recount completed Reviewers and distinct known models from credited assignments alone. Keep supported findings from partial work.
+- **Cold review**: For each Lens, start with the Batch IDs in `coverage[lens].complete` and any local checks. For a split Lens, check all assigned scopes together and count the Reviewer once, only when every scope meets its exit criteria. A source trace can settle a code path. A runtime claim needs runtime evidence. Mark undecided or skipped required checks `Uncovered` and name the missing evidence. Recount completed Reviewers and distinct known models from credited assignments alone. Keep supported findings from partial work.
 - **Follow-up**: Check the direct verdict and evidence against the original finding.
 
 Check every `P0`, `P1` and architectural, security, performance or logic claim against local `path:line`, execution paths or supplied evidence. Verify the scope of each measurement. Reassess severity using the [Brief rubric](references/report-format.md#1-external-brief-template-cold-review).

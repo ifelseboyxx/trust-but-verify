@@ -11,9 +11,9 @@ Prompt-only review skills ask an LLM to remember safety flags, parse raw CLI log
 | **Local Mode** (`local-subagent` or `local-inline`) | Default, even with other CLIs installed | Runs directly as a read-only review skill inside your Host agent (prefers a fresh read-only native subagent for Cold-review separation, otherwise inline read-only), gated by `audit_runner.py prepare` and `verify` | All 18 Lenses, live upstream skill composition, pre/post SHA-256 Zero-write baseline, local `path:line` evidence, and honest `local-*` Provenance |
 | **Multi-Agent Verify** (`cross-agent`) | You name a Reviewer or request external review | Dispatches external Reviewer CLIs in parallel read-only Cold review via `audit_runner.py run`, then runs full Host-grounding locally | Everything above plus cross-model anti-same-source independence, multi-CLI `Consensus` / `Unique (<cli>)` convergence, `Refuted claims` archival, and same-session `Follow-up` |
 
-If a nested sandbox blocks Codex shell commands, the review stays in `cross-agent` mode. By default, the runner disables shell commands, keeps `--sandbox read-only` and sends the Brief, any patch and relevant source excerpts through stdin. Codex uses the requested model and reasoning effort without a sandbox prompt.
+If a nested sandbox blocks shell commands for Codex or TRAE CLI, the review stays in `cross-agent` mode. By default, the runner keeps `--sandbox read-only` and sends the Brief, any patch and relevant source excerpts through stdin. Both Reviewers keep the requested model and reasoning effort.
 
-Codex can only assess the supplied evidence in this mode. The Host reports any coverage gaps and checks findings against local source. If Codex fails, other requested Reviewers continue. The Host reports the failure and substitutes a local review only with your explicit permission.
+Codex can only assess supplied evidence in this mode. TRAE CLI can also use native `Read` for named files. For a whole-repository Cold review the runner includes a filtered Git file list of up to 12 KiB. A `security` Batch with explicit `targets` receives its assigned paths instead. The Host checks findings against local source and reports coverage gaps. If Codex fails, other requested Reviewers continue. The Host reports the failure and substitutes a local review only with your explicit permission.
 
 ## Three-Layer Split
 
@@ -22,7 +22,7 @@ Codex can only assess the supplied evidence in this mode. The Host reports any c
 2. **Layer 2: Deterministic Python Runner (`scripts/*.py`, pure Python 3.9+ stdlib)**
    Each runner module stays within 500 lines. `probe` checks CLI capabilities and resolves names to candidate models. `prepare` captures a SHA-256 baseline and optionally generates a patch. `run` dispatches isolated Batches in parallel, parses bounded output and verifies the baseline. `status` reports live startup confirmation and progress snapshots. `cancel` stops a selected Batch. `verify` checks the baseline after local reviews. `cleanup` removes owner-marked temporary directories.
 3. **Layer 3: Review Execution Plane (Local Mode or 9 External Reviewer CLIs)**
-   When a nested sandbox blocks Codex shell commands, the runner generates up to 96 KiB of numbered excerpts from patch hunks and `targets`, using symbol matches to find possible definitions, callers and tests. The Host checks matches and adds relevant Git or PR evidence.
+   When a nested sandbox blocks shell commands for Codex or TRAE CLI, the runner generates up to 96 KiB of evidence including the file list, if present. It numbers excerpts from patch hunks and `targets` and uses symbol matches to find possible definitions, callers and tests. The Host checks matches and adds relevant Git or PR evidence.
 
 ## Six-Step Lifecycle
 
@@ -66,7 +66,11 @@ Before emitting the final report, the **Host agent** checks local `path:line`, s
 
 Every report opens with `Execution mode` (`cross-agent`, `local-subagent`, or `local-inline`) plus parsed CLI version, `session_id`, `model`, `effort`, duration, steps/tool counts, and token usage. Reviewer output (`parsed`) takes precedence over selected settings, then local CLI configuration (`local config`) and `CLI default`. The Host carries a nonempty model ID from `probe` into `jobs.json` with its `model_source` (`user config`, `opencode.model`, `opencode.small_model` or `discovery`). A model supplied alone is `explicit`. A model carried into a Follow-up is labeled `previous run`. Timeouts (`timeout_partial`), retries, salvage rounds, dropped Lenses (`missing_lenses`), and offline fallbacks (`Lens Fallback`) appear right beneath Provenance.
 
-For Cold reviews, a Batch in `results` earns `success` when every assigned section passes structural checks. A normal exit with incomplete delivery yields `incomplete`. Per-Lens `lens_coverage` distinguishes `complete`, `partial` (explicit evidence gaps), `missing` and `malformed`. Only absent sections appear in `missing_lenses`. Top-level `coverage` summarizes structural completion per Lens. The Host checks each assignment against the Lens exit criteria, marks missing evidence `Uncovered` and recalculates completed Reviewers and distinct known models. Supported findings from partial work remain eligible for verification. Follow-ups use direct verdicts.
+In a Cold review, read delivery and coverage separately. After a normal exit, `status: success` means every assigned section arrived in the required format. A missing or malformed section gives `incomplete`. Use the final `results` for model and effort, even when the startup snapshot differs.
+
+Each `lens_coverage` entry is `complete`, `partial` (a delivered section with a stated evidence gap), `missing` or `malformed`. Only absent sections appear in `missing_lenses`. Only `complete` sections qualify for top-level `coverage[lens].complete`. The Host checks the Lens criteria before counting Reviewers and distinct models. A source trace may settle a code path without a live test. A required measurement still needs data. The Host can verify individual findings from partial work. Follow-ups use direct verdicts.
+
+Codex and TRAE CLI can interpret a quoted skill name as an invocation before the model sees the request. The runner escapes dollar prefixes in standard input and explains how to read them. It prefixes a leading slash command with a text instruction. The original Brief and source files stay unchanged.
 
 Claude, CodeBuddy, agy, Kimi and OpenCode receive a fresh attachment directory per Cold invocation, containing only the assigned Brief and optional patch. A session resume adds no new attachment grant.
 
@@ -118,6 +122,7 @@ trust-but-verify/
 │       ├── process_exec.py       # Bounded subprocess capture/streaming, killpg, token scrubbing
 │       ├── stream_filters.py     # Per-CLI JSONL stream line strippers for bounded log capture
 │       ├── parsers.py            # Per-CLI stdout/stderr/JSONL stream & Provenance parsers
+│       ├── report_sections.py    # Lens section structure and evidence gaps
 │       ├── adapters.py           # Job parser, unified DISPATCH + Claude and CodeBuddy adapters
 │       ├── progress.py           # Background startup confirmation and progress snapshots
 │       ├── dispatch.py           # Parallel dispatch, cancellation, reruns and coverage
@@ -157,14 +162,18 @@ trust-but-verify/
 | `grok` | Official | `--permission-mode plan --disable-web-search --no-subagents --no-memory --tools read_file,grep,list_dir --deny MCPTool` | 1–4 |
 | `kimi` | Official (**Slow reviewer**) | Cold-review `--agent-file` disabling write/shell/web/subagent tools (`-S` Follow-up inherits the session profile because Kimi CLI forbids combining `--agent-file` and `-S`) | 1–2 |
 | `codebuddy` | Experimental | Restricts tools to `Read,Grep,Glob` with `dontAsk`, strict MCP isolation and user settings only. Select by name or configured preference. | 1–4 |
-| [`traecli`](https://docs.trae.cn/cli_non-interactive-execution) | Experimental | Runs `exec` and `exec resume` with `--sandbox read-only` and `--ask-for-approval never`. Select by name or configured preference. Uses the CLI login without the desktop app. | 1–4 |
+| [`traecli`](https://docs.trae.cn/cli_non-interactive-execution) | Experimental | Runs `exec` and `exec resume` with `--sandbox read-only` and `--ask-for-approval never`. Select by name or configured preference. Uses the CLI login without the desktop app. | 1–4. For a whole-repository Cold review, the Host assigns one Lens per Batch. |
 | `mcode` (`minimax`) | Experimental | Prompt guard + post-run SHA-256 Zero-write baseline only (cannot block writes upfront) | 1–4 |
 
 ## Optional Local Config
 
 A named `probe` reports each Reviewer as `resolved`, `ambiguous` or `not_found` in JSON. Exit 0 means discovery completed. Inspect the per-name status and `model_source` before dispatch. Configured aliases take precedence. For an OpenCode model family, the runner prefers matching Reviewer settings, then `model` and finally `small_model`. A request for OpenCode itself keeps its usual default.
 
-`lens_budget` sets a ceiling per Batch (1–8). The effective budget is the lower of this value and the model cap (four normally, two for slow models). `probe` reports the effective budget for the default model. It also gives the single-Lens `recommended_timeout_sec`. The runner defaults to 900 seconds, 1500 for Grok, OpenCode or at least three Lenses, and 1800 for slow reviewers. Each executed Batch reports `timeout_sec` and `timeout_source`. Set `timeout_sec` per Batch or Reviewer to override this (1–7200 seconds).
+`lens_budget` sets a ceiling per Batch (1–8). The runner applies the lower of this setting and the model cap (four normally, two for slow models). `probe` reports the effective budget and a single-Lens `recommended_timeout_sec`. For a whole-repository TRAE CLI Cold review, the Host uses `reviewers[name].whole_repo` and sets `"whole_repo": true` in each Batch. The runner enforces one Lens per Batch for that scope.
+
+For large independent security checks, the Host assigns one TRAE CLI Batch per trust boundary. Each Batch traces a complete flow. The Host counts that Reviewer once when every part has evidence. With DeepSeek Flash, a whole-repository Cold review uses `high` when the local TRAE CLI default is `xhigh`. Explicit effort, light or deep Review depth and Reviewer settings take precedence. The runner reports this adjustment as `effort_source: whole_repo`. A model output limit (`output_issue: output_limit`) calls for a narrower Cold review.
+
+The default is 900 seconds per Batch, 1500 for a whole-repository TRAE CLI Cold review, Grok, OpenCode or at least three Lenses, and 1800 for slow reviewers. A Batch or Reviewer `timeout_sec` (1–7200 seconds) takes precedence. Results include `timeout_sec` and `timeout_source`.
 
 If a nested sandbox blocks shell commands, you can explicitly allow Codex to run shell commands without its own write protection. Set `reviewers.codex.allow_nested_sandbox_fallback` to `true` in your config or `allow_nested_sandbox_fallback` to `true` for one Batch. If the outer sandbox permits writes, the SHA-256 check can detect changes only after the run.
 

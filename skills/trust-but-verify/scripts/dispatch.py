@@ -114,20 +114,35 @@ def _catalog(requests, cfg, defaults):
     return None
 
 
+def _complete(result: dict[str, Any], lens: str) -> bool:
+    return result["lens_coverage"][lens] == "complete" and result["status"] in (
+        "success",
+        "incomplete",
+        "timeout_partial",
+    )
+
+
 def coverage(results: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    # Keep completed Batch IDs for grounding, but a model must cover every assigned security boundary.
+    security_parts = [
+        r for r in results if r.get("whole_repo") and r["cli"] == "traecli" and "security" in r["lens_coverage"]
+    ]
+    gaps = {r["model"] for r in security_parts if not _complete(r, "security")}
     summaries = {}
     for result in results:
         if result.get("follow_up"):
             continue
-        for lens, state in result["lens_coverage"].items():
+        for lens in result["lens_coverage"]:
             row = summaries.setdefault(lens, {"assigned": [], "complete": [], "models": [], "unidentified": []})
             row["assigned"].append(result["id"])
-            if state != "complete" or result["status"] not in ("success", "incomplete", "timeout_partial"):
+            if not _complete(result, lens):
                 continue
             row["complete"].append(result["id"])
             model = result["model"]
             if model == "CLI default":
                 row["unidentified"].append(result["id"])
+                continue
+            if lens == "security" and result in security_parts and (model in gaps or "CLI default" in gaps):
                 continue
             if model not in row["models"]:
                 row["models"].append(model)
@@ -140,9 +155,10 @@ def coverage(results: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
 def _fingerprint(req: adapters.AdapterRequest) -> str:
     # A timeout changes how long we wait, not which review the evidence belongs to.
     inputs = {**vars(req), "timeout_sec": None}
-    # Jobs without probe metadata keep the fingerprints of retained runs.
-    if not req.model_source:
-        del inputs["model_source"]
+    # Omitted optional fields keep the fingerprints of retained runs.
+    for key in ("model_source", "whole_repo"):
+        if not inputs.get(key):
+            inputs.pop(key, None)
     digest = hashlib.sha256(json.dumps(inputs, default=str, sort_keys=True).encode())
     for path in (req.brief_path, req.diff_path):
         if path:

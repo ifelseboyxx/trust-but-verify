@@ -59,7 +59,7 @@ claude plugin install trust-but-verify@trust-but-verify
 /trust-but-verify 用 web-performance 核查“手机端结账页加载更快了”这条结论，区分实验室数据和真实用户数据
 ```
 
-如果嵌套沙箱阻止执行 shell 命令，Codex 仍会用你指定的模型和推理档位审查补丁、执行器自动摘录并标注行号的源码和宿主补充的证据。报告会注明哪些内容未能核实。如果 Codex 调用失败，宿主会报告失败，只有你明确允许时才改为本地审查。
+如果嵌套沙箱阻止执行 shell 命令，执行器会向 Codex 和 TRAE CLI 提供补丁、带行号的源码摘录和宿主补充的证据。TRAE CLI 还可以用原生 `Read` 读取指定文件。报告会注明哪些内容未能核实。如果 Codex 调用失败，宿主会报告失败，只有你明确允许时才改为本地审查。
 
 无需启动 TRAE 桌面端。登录 [TRAE CLI](https://docs.trae.cn/cli_get-started-with-trae-cli) 后，点名 `traecli` 即可。除非在请求或[审查端配置](docs/architecture.zh-CN.md)中指定模型，`traecli` 和 `codebuddy` 各自使用本机默认模型。工作区没有变化时，可以在同一对话中直接追问。
 

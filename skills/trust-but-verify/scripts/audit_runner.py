@@ -76,8 +76,8 @@ def cmd_probe(args: argparse.Namespace) -> int:
         if cli not in items:
             info = registry.probe_local_cli(cli, offline=args.offline, cfg=cfg)
             binary = info.get("binary")
-            if cli == "codex" and binary:
-                info["sandbox_mode"], info["nested_sandbox_blocked"] = pexec.probe_codex_sandbox(str(binary))
+            if cli in ("codex", "traecli") and binary:
+                info["sandbox_mode"], info["nested_sandbox_blocked"] = pexec.probe_exec_sandbox(cli, str(binary))
             if cli == "grok" and binary:
                 info.update(grok_adapter.probe(str(binary)))
             items[cli] = info
@@ -99,6 +99,18 @@ def cmd_probe(args: argparse.Namespace) -> int:
             "model_source": source or ("local config" if effective else "CLI default"),
             "lens_budget": registry.lens_budget_for(cli, effective, cfg),
         }
+        if cli == "traecli":
+            timeout, timeout_source = registry.resolve_timeout(cli, effective, 1, cfg, None, whole_repo=True)
+            reviewers[item]["whole_repo"] = {
+                "lens_budget": registry.lens_budget_for(cli, effective, cfg, whole_repo=True),
+                "recommended_timeout_sec": timeout,
+                "timeout_source": timeout_source,
+            }
+            effort, origin = adapters.trae_whole_repo_effort(
+                effective, info.get("local_config_effort", ""), *registry.resolve_effort(cli, cfg=cfg)
+            )
+            if origin == "whole_repo":
+                reviewers[item]["whole_repo"].update(effort=effort, effort_source=origin)
     if args.cli:
         for info in items.values():
             info.pop("available_models", None)
@@ -213,7 +225,7 @@ def _validate_request_budgets(
             if cli not in defaults_cache:
                 defaults_cache[cli] = adapters.resolve_local_defaults(cli, cfg)
             eff_model = resolved_model or defaults_cache[cli][0]
-        budget = registry.lens_budget_for(cli, eff_model, cfg)
+        budget = registry.lens_budget_for(cli, eff_model, cfg, whole_repo=req.whole_repo_cold)
         if len(req.lenses) > budget:
             raise ValueError(
                 f"job {req.job_id}: requested {len(req.lenses)} lenses exceeds lens budget ({budget}) for {cli}"
@@ -314,11 +326,14 @@ def cmd_run(args: argparse.Namespace) -> int:
         return 1
 
     has_failed_job = any(r["status"] != "success" for r in results)
+    has_gaps = any("partial" in r["lens_coverage"].values() for r in results)
     baseline_check, cleaned_up, retained_reason = session_store.finalize_session(
         repo_root,
         work_dir,
         baseline_before,
-        keep_workdir=args.keep_workdir or bool(out_path and session_store.is_within(out_path, work_dir)),
+        keep_workdir=args.keep_workdir
+        or (has_gaps and not has_failed_job)
+        or bool(out_path and session_store.is_within(out_path, work_dir)),
         has_failed_job=has_failed_job,
     )
     if not cleaned_up and baseline_check["clean"]:

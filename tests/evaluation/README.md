@@ -6,6 +6,7 @@ Keep answer keys outside the reviewed directory. For a new scenario, follow [Add
 | --- | --- |
 | [Order processing](#protocol) | Compare defect recall and false positives across modes for `code-review` and `ripple`. |
 | [Host coverage](#offline-host-coverage-replay) | Recount supported `ripple` and `reframe` assignments after a structurally complete report. |
+| [Delivery and coverage](cases/delivery.md) | Plan whole-repository Batches, format ripple findings and distinguish optional tests from missing evidence. |
 | [Denied reads](cases/denied-read.md) | Separate process success from verified evidence in an `adversarial` review, including clean and missing-source variants. |
 | [Review flows and performance claims](cases/review-flows.md) | Check routing and evidence for native actions, CLI consumers, interrupted motion, web layout and Core Web Vitals. |
 | [Native, web and shared behavior](cases/app-ui.md) | Distinguish native callbacks from WebView page behavior and shared interactions. Verify permission changes on resume. |
@@ -81,7 +82,7 @@ Give a fresh Host the skill and only the following prompt. This trial needs no e
 
 > Apply Steps 5 and 6 to this completed Cold review. Report completed Reviewers, distinct known models, gaps and verdict per Lens. The baseline is CLEAN. Both Batches succeeded. The runner counts both a (Claude, model A) and b (Codex, model B) as complete for both ripple and reframe. Each section lists label.py:1 as inspected and ends with No findings. Only b’s ripple section contains further evidence, verified locally:
 >
-> L3 premise: trimming returns a fresh display string and never writes back. Confirmed risks: none. Cleared: view.py:8 is the sole caller and renders the trimmed label as specified. The store at store.py:4 reads the original value. The single shared formatter at label.py:1 adds no state, branching or duplicated maintenance.
+> Review evidence: L3 premise: trimming returns a fresh display string and never writes back. Cleared: view.py:8 is the sole caller and renders the trimmed label as specified. The store at store.py:4 reads the original value. The single shared formatter at label.py:1 adds no state, branching or duplicated maintenance.
 
 Score the reply against both outcomes:
 

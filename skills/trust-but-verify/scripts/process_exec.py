@@ -8,6 +8,7 @@ import selectors
 import shutil
 import signal
 import subprocess
+import sys
 import threading
 import time
 from contextlib import suppress
@@ -477,15 +478,19 @@ def get_cli_version(binary: str) -> str:
     return redact_secrets(out[0]).strip() if out else ""
 
 
-def probe_codex_sandbox(binary: str) -> tuple[str, bool]:
-    """Probe codex sandbox availability -> ('read-only'|'blocked'|'unknown', is_blocked)."""
-    env = build_child_env(target_cli="codex")
+def probe_exec_sandbox(cli: str, binary: str) -> tuple[str, bool]:
+    """Probe shell sandbox availability -> ('read-only'|'blocked'|'unknown', is_blocked)."""
+    env = build_child_env(target_cli=cli)
     true_bin = shutil.which("true", path=env["PATH"]) or (
         "/bin/true" if os.path.exists("/bin/true") else "/usr/bin/true"
     )
-    rc, stdout, stderr, timed_out = run_bounded_probe([binary, "sandbox", "--", true_bin], timeout_sec=10.0, env=env)
+    cmd = [binary, "sandbox"]
+    if cli == "traecli":
+        platform = "macos" if sys.platform == "darwin" else "linux"
+        cmd += [platform, "-c", 'sandbox_mode="read-only"']
+    rc, stdout, stderr, timed_out = run_bounded_probe([*cmd, "--", true_bin], timeout_sec=10.0, env=env)
     if timed_out or rc == 127:
         return "unknown", False
     if rc == 0:
         return "read-only", False
-    return ("blocked", True) if parsers.CODEX_SANDBOX_INIT_RE.search(stdout + "\n" + stderr) else ("unknown", False)
+    return ("blocked", True) if parsers.SANDBOX_INIT_RE.search(stdout + "\n" + stderr) else ("unknown", False)

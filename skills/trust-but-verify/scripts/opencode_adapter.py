@@ -131,7 +131,7 @@ def _review_command(
                 "Follow the attached read-only review Brief. Read any attached patch first. "
                 "Read only the attached files and repository source, make zero modifications, "
                 "and follow the Output language specified in the Brief. Prioritize the requested checks. "
-                "Stop exploring in time to write every Lens section. Mark unresolved gaps Uncovered. "
+                "Reserve time for every Lens section. Mark missing required evidence as Uncovered. "
                 + OPENCODE_TOOL_GUIDANCE
             ),
         ]
@@ -250,8 +250,7 @@ def run_opencode(
 
 
 def _unfinished(report: str, lenses: list[str]) -> list[str]:
-    coverage = parsers.lens_coverage(report, lenses)
-    return [lens for lens, state in coverage.items() if state in ("missing", "malformed")]
+    return parsers.undelivered(parsers.lens_coverage(report, lenses))
 
 
 def _is_reasoning_exhausted(parsed: dict[str, Any]) -> bool:
@@ -362,7 +361,8 @@ def _salvage_opencode(
     else:
         prompt += (
             "Write only the following Lens sections using the Brief's required format. "
-            "Mark evidence gaps Uncovered. For clean checks, end with a line containing only No findings. "
+            "Name any missing required evidence on an Uncovered: line. For clean checks, end with a line "
+            "containing only No findings. "
             "Lens IDs: " + ", ".join(requested)
         )
     cmd += ["--", prompt]
@@ -430,7 +430,7 @@ def _merge_salvage(req: Any, parsed: dict[str, Any], salvaged: dict[str, Any], r
     if (
         not (req.resume_session or req.previous_digest)
         and salvaged["status"] == "success"
-        and any(state != "complete" for state in states.values())
+        and parsers.undelivered(states)
     ):
         outcome["status"] = "incomplete"
     if parsed["report"]:

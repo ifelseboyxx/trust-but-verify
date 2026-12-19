@@ -11,9 +11,9 @@
 | **单 Agent 模式**（`local-subagent` 或 `local-inline`） | 默认模式，即使本机已安装其他 CLI | 直接当只读审核 Skill 在宿主内运行（支持原生只读子代理时优先派子代理实现冷审隔离，否则内联只读），配合 `audit_runner.py prepare` 与 `verify` 校验零写入 | 全部 18 个透镜、本机上游 Skill 实时组合、运行前后 SHA-256 零写入基线、本地 `path:line` 证据与如实的 `local-*` 溯源 |
 | **多 Agent 交叉验证**（`cross-agent`） | 你点名审查端或要求外部审查 | 通过 `audit_runner.py run` 并行拉起外部只读 CLI 做独立冷审，再由宿主做完整本地源码核真 | 包含上述全部能力，额外解锁反同源跨模型独立视角、多端 `Consensus` / `Unique (<cli>)` 共识收敛、证伪指控归档与同会话追问 |
 
-如果嵌套沙箱阻止 Codex 执行 shell 命令，审查仍采用 `cross-agent` 模式。执行器默认禁用 shell 命令，保留 `--sandbox read-only`，通过标准输入传入审查 Brief、补丁（如有）和相关源码片段。Codex 沿用你指定的模型和推理档位，无需确认沙箱处理方式。
+如果嵌套沙箱阻止 Codex 或 TRAE CLI 执行 shell 命令，审查仍采用 `cross-agent` 模式。执行器默认保留 `--sandbox read-only`，通过标准输入传入审查 Brief、补丁（如有）和相关源码片段。两个审查端都沿用你指定的模型和推理档位。
 
-此时 Codex 只能依据收到的材料审查。宿主会注明未覆盖的内容，并对照本地源码核实发现。如果 Codex 调用失败，其他指定的审查端继续执行。宿主会报告失败，只有你明确允许时才改为本地审查。
+此时 Codex 只能依据收到的材料审查，TRAE CLI 还可以用原生 `Read` 读取指定文件。全仓冷审时，执行器会向 TRAE CLI 提供最多 12 KiB 的 Git 文件清单，清单经过过滤。设置了 `targets` 的 `security` 批次只接收分配给它的路径清单。宿主会对照本地源码核实发现并注明覆盖缺口。如果 Codex 调用失败，其他指定的审查端继续执行。宿主会报告失败，只有你明确允许时才改为本地审查。
 
 ## 三层职责划分
 
@@ -22,7 +22,7 @@
 2. **第 2 层：确定性 Python 执行器（`scripts/*.py`，纯 Python 3.9+ 标准库）**
    执行器按职责拆分模块，每个文件最多 500 行。`probe` 检查 CLI 和配置，按名称查找候选模型。`prepare` 记录 SHA-256 基线并按需生成补丁。`run` 并行派发批次、隔离权限、解析输出并核对基线，`status` 报告后台启动状态与进度快照，`cancel` 可中止指定批次。`verify` 在本地审查结束后核对基线，`cleanup` 清理有归属标记的临时目录。
 3. **第 3 层：审查执行面（单 Agent 本地执行 或 9 个外部审查 CLI）**
-   嵌套沙箱阻止 Codex 执行命令时，执行器按补丁和 `targets` 生成最多 96 KiB 的带行号摘录，并用符号匹配寻找可能的定义、调用方和测试。宿主核对匹配结果并补充必要的 Git 或 PR 证据。
+   嵌套沙箱阻止 Codex 或 TRAE CLI 执行命令时，执行器生成最多 96 KiB 的证据，文件清单也计入上限。执行器按补丁和 `targets` 生成带行号的摘录，并用符号匹配寻找可能的定义、调用方和测试。宿主核对匹配结果并补充必要的 Git 或 PR 证据。
 
 ## 六步执行流程
 
@@ -66,7 +66,11 @@
 
 每份报告开头都会写明执行模式（`cross-agent`、`local-subagent` 或 `local-inline`），多端模式下直接从输出流解析实际 CLI 版本、`session_id`、模型名、推理档位、耗时、步数与工具调用数、Token 用量。模型和档位优先采用审查端实际输出（`parsed`），其次是本次选定的设置、本地 CLI 配置（`local config`）和 `CLI default`。宿主将 `probe` 返回的非空模型 ID 连同 `model_source`（`user config`、`opencode.model`、`opencode.small_model` 或 `discovery`）写入 `jobs.json`。单独传入的模型记为 `explicit`，追问时沿用的模型记为 `previous run`。超时截断（`timeout_partial`）、重试、补救轮次、漏审透镜（`missing_lenses`）与内置基线回退（`Lens Fallback`）都会紧贴溯源表下方逐条列清。
 
-冷审时，`results` 中的批次只有在所有指定章节通过结构检查时才返回 `success`。正常退出但未交付完整报告的批次标为 `incomplete`。每节的 `lens_coverage` 分为完整（`complete`）、有明确证据缺口（`partial`）、缺节（`missing`）和结构不完整（`malformed`）。`missing_lenses` 只列缺节。顶层 `coverage` 按透镜汇总章节结构的完整性。宿主按透镜的完成标准逐项核对证据，将缺少证据的任务标为 `Uncovered`，重新统计完成审查的审查端和去重后的已知模型数。部分交付中有证据支持的发现仍可单独核实。追问单独核验直接答复。
+冷审时分开看报告交付和审查覆盖。进程正常退出后，`status: success` 表示所有指定章节都已按格式交付。缺少章节或格式不完整时返回 `incomplete`。最终报告的模型和推理档位以 `results` 为准，即使启动快照显示了其他设置。
+
+每个 Lens 的 `lens_coverage` 分为完整（`complete`）、已交付但有证据缺口（`partial`）、缺节（`missing`）和格式不完整（`malformed`）。`missing_lenses` 只列缺节。只有 `complete` 的章节才有资格计入顶层 `coverage[lens].complete`。宿主按 Lens 的完成标准核实证据，再统计完成审查的 Reviewer 和去重后的模型数。源码能证明的调用路径可以只做静态审查，要求实测的指标仍需测量数据。宿主可以单独核实部分覆盖下的发现。追问单独核验直接答复。
+
+Codex 和 TRAE CLI 可能在模型收到请求前，把示例中的技能名当作调用指令。执行器会转义标准输入里的美元符号前缀，并说明如何还原。如果输入以斜杠命令开头，执行器会在命令前加上文本说明。原始任务书和源文件保持不变。
 
 Claude、CodeBuddy、agy、Kimi 和 OpenCode 每次冷审都使用单独的附件目录，只放本次分配的任务书和可选补丁。恢复会话时不新增附件目录授权。
 
@@ -118,6 +122,7 @@ trust-but-verify/
 │       ├── process_exec.py       # 有界子进程捕获/流式执行、进程组终止与凭据剥离脱敏
 │       ├── stream_filters.py     # 各 CLI JSONL 流式行裁剪过滤器
 │       ├── parsers.py            # 各 CLI stdout/stderr/JSONL 流与溯源信息解析器
+│       ├── report_sections.py    # Lens 章节结构与证据缺口判定
 │       ├── adapters.py           # 任务解析、统一分派表与 Claude、CodeBuddy 适配器
 │       ├── progress.py           # 后台启动确认与进度快照
 │       ├── dispatch.py           # 并行调度、取消、重跑和覆盖统计
@@ -157,14 +162,18 @@ trust-but-verify/
 | `grok` | 正式 | `--permission-mode plan --disable-web-search --no-subagents --no-memory --tools read_file,grep,list_dir --deny MCPTool` | 1–4 |
 | `kimi` | 正式（慢速审查端） | 冷审注入 `--agent-file` 禁用写/shell/联网/子代理工具（`-S` 追问受限于 Kimi CLI 参数互斥，沿用该会话原有配置） | 1–2 |
 | `codebuddy` | 实验性 | 指定 `Read,Grep,Glob`，用 `dontAsk` 拒绝未授权操作，隔离 MCP，只加载用户级配置。仅在点名或配置偏好时选用。 | 1–4 |
-| [`traecli`](https://docs.trae.cn/cli_non-interactive-execution) | 实验性 | `exec` 初审和 `exec resume` 追问都使用 `--sandbox read-only` 和 `--ask-for-approval never`。仅在点名或配置偏好时选用。沿用 CLI 登录状态，无需启动桌面端。 | 1–4 |
+| [`traecli`](https://docs.trae.cn/cli_non-interactive-execution) | 实验性 | `exec` 初审和 `exec resume` 追问都使用 `--sandbox read-only` 和 `--ask-for-approval never`。仅在点名或配置偏好时选用。沿用 CLI 登录状态，无需启动桌面端。 | 1–4。全仓冷审时，宿主每批只分配一个 Lens。 |
 | `mcode`（`minimax`） | 实验性 | 仅提示词约束 + 事后 SHA-256 零写入基线校验（无法事前拦截写操作） | 1–4 |
 
 ## 可选本机配置
 
 点名探测时，`probe` 在 JSON 中按名称返回 `resolved`、`ambiguous` 或 `not_found`。退出码 0 表示探测已完成，派发前还要检查每个名称的状态和 `model_source`。配置的别名优先。按名称匹配 OpenCode 模型时，执行器依次采用匹配的审查端配置、`model`、`small_model`。直接指定 OpenCode 时沿用其默认模型。
 
-`lens_budget` 是每批透镜数的上限（可填 1–8）。执行器取配置值与模型上限中的较小值，普通模型最多 4 个，慢模型最多 2 个。`probe` 返回默认模型的实际透镜预算和单透镜的建议超时 `recommended_timeout_sec`。普通批次默认 900 秒，Grok、OpenCode 或至少三个透镜的批次默认 1500 秒，慢模型默认 1800 秒。执行结果记录超时预算 `timeout_sec` 及来源 `timeout_source`。批次或审查端配置可指定 `timeout_sec`（1–7200 秒）。
+`lens_budget` 是每批透镜数的上限（可填 1–8）。执行器取配置值与模型上限中的较小值，普通模型最多 4 个，慢模型最多 2 个。`probe` 返回实际透镜预算和单透镜的建议超时 `recommended_timeout_sec`。TRAE CLI 全仓冷审时，宿主读取 `reviewers[name].whole_repo`，在每批任务中设置 `"whole_repo": true`。执行器据此限定每批只能有一个透镜。
+
+安全审查涉及多个规模较大、相互独立的模块时，宿主按信任边界给 TRAE CLI 分批。每批追踪一条完整的数据流。所有批次都有充分证据后，该审查端计一次。全仓冷审使用 DeepSeek Flash 时，如果从 TRAE CLI 本机配置继承了 `xhigh`，执行器会改用 `high`，并记录 `effort_source: whole_repo`。显式指定的档位、轻量或深度审查要求以及审查端配置优先。遇到模型输出上限（`output_issue: output_limit`）时，应缩小范围后重新冷审。
+
+普通批次默认 900 秒，TRAE CLI 全仓冷审、Grok、OpenCode 或至少三个透镜的批次默认 1500 秒，慢模型默认 1800 秒。批次或审查端指定的 `timeout_sec`（1–7200 秒）优先。执行结果记录超时预算 `timeout_sec` 及来源 `timeout_source`。
 
 如果嵌套沙箱阻止执行 shell 命令，你可以明确允许 Codex 关闭自身的写入保护来运行 shell 命令。将本机配置中的 `reviewers.codex.allow_nested_sandbox_fallback` 设为 `true`，或仅在单次任务中将 `allow_nested_sandbox_fallback` 设为 `true`。如果外层沙箱允许写入，SHA-256 校验只能在运行结束后检测改动。
 
