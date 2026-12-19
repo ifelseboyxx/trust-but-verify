@@ -59,7 +59,7 @@ Invoke the skill manually in any language; report headings, prose, and external 
 /trust-but-verify use web-performance to check the claim that mobile checkout loads faster, separating lab and field data
 ```
 
-If a nested sandbox blocks shell commands, Codex still reviews the patch, automatically numbered source excerpts and any evidence the Host adds. It keeps your requested model and reasoning effort. The report identifies any gaps in coverage. If Codex fails, the Host reports the failure and only takes over if you explicitly allow a local review.
+If a nested sandbox blocks shell commands, the runner sends Codex and TRAE CLI the patch, numbered source excerpts and evidence the Host adds. TRAE CLI can also use native `Read` on named files. The report identifies any gaps in coverage. If Codex fails, the Host reports the failure and only takes over if you explicitly allow a local review.
 
 To review without the TRAE desktop app, sign in to [TRAE CLI](https://docs.trae.cn/cli_get-started-with-trae-cli) and request `traecli`. Both `traecli` and `codebuddy` follow their own local model settings unless you select a model in your request or [Reviewer config](docs/architecture.md). To check a finding on an unchanged workspace, ask a follow-up in the same conversation.
 

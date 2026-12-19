@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import signal
 import sys
 import tempfile
@@ -16,11 +17,51 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import adapters
+import exec_adapter
 import grok_adapter
 import process_exec as pexec
 
 
 class ProcessAndAdapterHardeningTests(unittest.TestCase):
+    def test_exec_keeps_quoted_skill_names_literal(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            brief = root / "brief.md"
+            original = "Review the example `$sample-check ...` and the literal &#36;."
+            brief.write_text(original, encoding="utf-8")
+            patch = root / "diff.patch"
+            patch.write_text("+$patch-check\n", encoding="utf-8")
+            for cli in ("traecli", "codex"):
+                for followup in ("", "/sample-check F01", "Explain `$sample-check`"):
+                    req = adapters.AdapterRequest(
+                        "example",
+                        cli,
+                        root,
+                        root,
+                        brief_path=None if followup else brief,
+                        diff_path=None if followup else patch,
+                        lenses=["ripple"],
+                        resume_session="saved" if followup else "",
+                        followup_text=followup,
+                    )
+                    with (
+                        self.subTest(cli=cli, followup=followup),
+                        mock.patch.object(pexec, "probe_exec_sandbox", return_value=("blocked", True)),
+                        mock.patch.object(pexec, "run_capture", return_value=(0, "", "", False)) as capture,
+                    ):
+                        exec_adapter.run_exec(cli, req, cli, 10, resolved_model="", resolved_effort="")
+                        sent = capture.call_args.kwargs["stdin_text"]
+                        self.assertNotIn("$sample-check", sent)
+                        self.assertNotIn("$patch-check", sent)
+                        self.assertFalse(sent.lstrip().startswith("/"))
+                        header, _, body = sent.partition("\n\n")
+                        for marker in re.findall(r"&#0*36;", header):
+                            body = body.replace(marker, "$")
+                        self.assertTrue(body.startswith(followup or original))
+                        if not followup:
+                            self.assertIn("+$patch-check", body)
+            self.assertEqual(brief.read_text(encoding="utf-8"), original)
+
     def test_run_stream_jsonl_rejects_symlink_before_spawning_child(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -110,7 +151,7 @@ class ProcessAndAdapterHardeningTests(unittest.TestCase):
                 encoding="utf-8",
             )
             fake_codex.chmod(0o755)
-            self.assertEqual(pexec.probe_codex_sandbox(str(fake_codex)), ("read-only", False))
+            self.assertEqual(pexec.probe_exec_sandbox("codex", str(fake_codex)), ("read-only", False))
 
     def test_codex_failure_surfaces_redacted_stderr_anomaly(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -120,7 +161,7 @@ class ProcessAndAdapterHardeningTests(unittest.TestCase):
             req = adapters.AdapterRequest("cx", "codex", root, root, brief_path=brief, lenses=["security"])
             with (
                 mock.patch("registry.resolve_binary", return_value="mock-codex"),
-                mock.patch("process_exec.probe_codex_sandbox", return_value=("read-only", False)),
+                mock.patch("process_exec.probe_exec_sandbox", return_value=("read-only", False)),
                 mock.patch(
                     "process_exec.run_capture",
                     return_value=(1, "", "OpenAI Codex v0.1.0\nError: invalid api_key=sk-secret1234567890", False),

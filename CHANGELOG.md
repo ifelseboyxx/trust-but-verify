@@ -6,6 +6,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-19
+
+### Added
+
+- Whole-repository Cold review policy for `traecli` (and aliases resolving to it): set `"whole_repo": true` on each Batch to enforce one Lens per Batch and a 1500-second default timeout (with `probe` reporting `reviewers[name].whole_repo`). Split large independent `security` reviews by trust boundary; model credit is withheld unless every assigned boundary completes.
+- Nested-sandbox support for `traecli` via `probe_exec_sandbox`: keeps `--sandbox read-only`, disables shell tools, supplies bounded working-tree evidence (`traecli_input_mode: supplied_with_read`) including up to 12 KiB of filtered Git file paths on whole-repository Cold reviews (assigned `targets` for split `security` Batches), and permits native `Read` on named files.
+- Detect TRAE CLI model output-limit failures as `output_issue: output_limit` and lower inherited local `xhigh` effort to `high` (`effort_source: whole_repo`) for DeepSeek Flash whole-repository Cold reviews unless overridden by explicit effort, depth, or Reviewer config.
+- Offline delivery and coverage evaluation case in `tests/evaluation/cases/delivery.md`.
+
+### Changed
+
+- Separate Cold review delivery from coverage: extract section classification into `scripts/report_sections.py`, treat `complete` and `partial` sections as delivered (`status: success` on normal exit), keep `partial` out of `coverage[lens].complete`, retain the temporary workspace when a clean run has `partial` gaps, and report `Report delivery` and `Lens coverage` separately in Provenance.
+- Add a `Review evidence` field to the Cold review template (moving `ripple` cleared paths and propagation checks there, with confirmed risks reported once under `Findings`).
+- Require gap details after `Uncovered` lines in Cold review sections, marking bare `Uncovered` markers as `malformed`.
+- Escape `$`-prefixed skill mentions and prefix leading slash commands as literal review text on Codex and TRAE CLI stdin.
+
 ## [0.6.0] - 2026-12-18
 
 ### Added

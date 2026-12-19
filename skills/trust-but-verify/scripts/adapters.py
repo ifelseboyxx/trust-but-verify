@@ -60,6 +60,11 @@ class AdapterRequest:
     config_path: Path | None = None
     targets: list[str] = field(default_factory=list)
     model_source: str = ""
+    whole_repo: bool = False
+
+    @property
+    def whole_repo_cold(self) -> bool:
+        return self.whole_repo and not (self.previous_digest or self.resume_session)
 
     def prompt_with_attachments(self) -> tuple[str, list[str]]:
         if self.resume_session:
@@ -149,6 +154,9 @@ def parse_job_entry(
     fallback_raw = entry.get("allow_nested_sandbox_fallback", False)
     if not isinstance(fallback_raw, bool):
         raise TypeError(f"job {job_id}: allow_nested_sandbox_fallback must be a boolean")
+    whole_repo = entry.get("whole_repo", False)
+    if not isinstance(whole_repo, bool):
+        raise TypeError(f"job {job_id}: whole_repo must be a boolean")
 
     targets = entry.get("targets", [])
     if not isinstance(targets, list) or not all(
@@ -175,6 +183,7 @@ def parse_job_entry(
             raise ValueError(f"job {job_id}: invalid model_source for {cli}")
     return AdapterRequest(
         targets=targets,
+        whole_repo=whole_repo,
         job_id=job_id,
         cli=cli,
         repo_root=repo_root,
@@ -228,6 +237,8 @@ def build_job_result(
         "report": "",
         "exit_code": exit_code,
     }
+    if req.whole_repo_cold:
+        res["whole_repo"] = True
     for key, val in overrides.items():
         if val is not None:
             res[key] = val
@@ -348,6 +359,14 @@ def resolve_local_defaults(cli: str, cfg: dict[str, Any]) -> tuple[str, str, dic
     return str(probe_info.get("local_config_model") or ""), str(probe_info.get("local_config_effort") or ""), None
 
 
+def trae_whole_repo_effort(model: str, local_effort: str, effort: str, source: str) -> tuple[str, str]:
+    # Inherited xhigh can spend the entire output budget on reasoning before the final report.
+    family = model.casefold()
+    if not effort and local_effort == "xhigh" and family.startswith("deepseek-") and family.endswith("-flash"):
+        return "high", "whole_repo"
+    return effort, source
+
+
 def run_adapter(
     req: AdapterRequest,
     cfg: dict[str, Any] | None = None,
@@ -366,7 +385,7 @@ def run_adapter(
         local_defaults if local_defaults is not None else resolve_local_defaults(cli, loaded_cfg)
     )
 
-    budget = registry.lens_budget_for(cli, resolved_model or local_model, loaded_cfg)
+    budget = registry.lens_budget_for(cli, resolved_model or local_model, loaded_cfg, whole_repo=req.whole_repo_cold)
     if len(req.lenses) > budget:
         return build_job_result(
             req,
@@ -387,8 +406,12 @@ def run_adapter(
         )
 
     resolved_effort, effort_source = registry.resolve_effort(cli, req.effort, req.depth, loaded_cfg)
+    if cli == "traecli" and req.whole_repo_cold:
+        resolved_effort, effort_source = trae_whole_repo_effort(
+            resolved_model or local_model, local_effort, resolved_effort, effort_source
+        )
     timeout_sec, timeout_source = registry.resolve_timeout(
-        cli, resolved_model or local_model, len(req.lenses), loaded_cfg, req.timeout_sec
+        cli, resolved_model or local_model, len(req.lenses), loaded_cfg, req.timeout_sec, whole_repo=req.whole_repo_cold
     )
     progress.notify(
         "settings",
@@ -425,9 +448,9 @@ def run_adapter(
             anomalies.append("Follow-up lacks an evidence anchor or Inconclusive explanation")
     else:
         coverage = raw.get("lens_coverage") or parsers.lens_coverage(report, req.lenses)
-        missing = [lens for lens, state in coverage.items() if state != "complete"]
+        missing = parsers.undelivered(coverage)
         if missing and status in ("success", "timeout_partial"):
-            anomalies.append(f"missing or incomplete Lens sections: {', '.join(missing)}")
+            anomalies.append(f"missing or malformed Lens sections: {', '.join(missing)}")
 
     if status == "success" and missing:
         status = "incomplete"
@@ -472,5 +495,6 @@ def run_adapter(
         report=report,
         salvage=raw.get("salvage"),
         codex_input_mode=raw.get("codex_input_mode"),
+        traecli_input_mode=raw.get("traecli_input_mode"),
         nested_sandbox_blocked=raw.get("nested_sandbox_blocked"),
     )

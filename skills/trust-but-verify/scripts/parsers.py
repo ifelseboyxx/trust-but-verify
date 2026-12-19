@@ -7,8 +7,10 @@ import re
 from pathlib import Path
 from typing import Any
 
+import report_sections
+
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
-CODEX_SANDBOX_INIT_RE = re.compile(
+SANDBOX_INIT_RE = re.compile(
     r"\bsandbox_apply:|\bsandbox-exec[^\n]*Operation not permitted|\bbwrap: "
     r"|\b(?:seatbelt|landlock)\b[^\n]*(?:failed|denied|not permitted|not supported|unavailable)"
     r"|\bfailed to (?:initialize|apply|enable) (?:seatbelt|landlock)\b",
@@ -30,54 +32,13 @@ def sanitize_session_id(raw: Any) -> str:
     return val if SESSION_ID_RE.match(val) else ""
 
 
-LENS_HEADER = re.compile(r"(?im)^#{2,4}[ \t]+Lens:[ \t]*([\w-]+)[ \t]*$")
-LIST_PREFIX = re.compile(r"^(?:(?:[-*+]|[0-9]{1,9}[.)])[ \t]+)+")
-FINDING_START = re.compile(r"(?m)^\[P[0-3]\][ \t]*")
-FINDING_FIELDS = ("Location", "Problem", "Evidence", "Target state", "Verification")
-
-
-def _complete_section(body: str) -> bool:
-    # A Markdown separator before the next Lens is outside the clean verdict.
-    body = re.sub(r"(?m)^-{3,}\s*\Z", "", body)
-    if re.search(r"(?m)^\[P[0-3]?$", body):
-        return False
-    parts = FINDING_START.split(body)
-    if not re.search(r"(?m)^Inspected scope:[ \t]*(?:\n(?![A-Za-z ]+:|No findings|#)[ \t]*)?\S", parts[0]):
-        return False
-    if len(parts) == 1:
-        return bool(re.search(r"(?m)^(?:Findings:[ \t]*)?No findings[.]?\Z", body.rstrip()))
-    return all(
-        finding
-        and not finding.startswith("\n")
-        and all(re.search(rf"(?m)^{field}:[ \t]*\S", finding) for field in FINDING_FIELDS)
-        for finding in parts[1:]
-    )
-
-
 def lens_coverage(report: str, expected_lenses: list[str]) -> dict[str, str]:
-    # Quoted examples inside fenced blocks cannot establish coverage.
-    lines = []
-    fence = ""
-    for line in report.splitlines():
-        text = line.strip()
-        if fence:
-            if text.startswith(fence) and not text.strip(fence[0]):
-                fence = ""
-            continue
-        text = LIST_PREFIX.sub("", text)
-        if text.startswith(("```", "~~~")):
-            fence = text[: len(text) - len(text.lstrip(text[0]))]
-        else:
-            lines.append(text.replace("`", "").replace("**", ""))
-    sections = LENS_HEADER.split("\n".join(lines))
-    states = {}
-    for lens, body in zip(sections[1::2], sections[2::2]):
-        key = lens.lower()
-        if re.search(r"(?m)^(?:#{1,6}[ \t]+|Findings:[ \t]*|\|[^\n]*?\|[ \t]*)?Uncovered\b", body):
-            states[key] = "partial"
-        elif states.get(key) != "partial":
-            states[key] = "complete" if _complete_section(body) else "malformed"
+    states = report_sections.section_states(report)
     return {lens: states.get(lens.lower(), "missing") for lens in expected_lenses}
+
+
+def undelivered(coverage: dict[str, str]) -> list[str]:
+    return [lens for lens, state in coverage.items() if state not in ("complete", "partial")]
 
 
 def _iter_bounded_events(path: Path, max_bytes: int = MAX_STREAM_PARSE_BYTES):
@@ -139,7 +100,7 @@ def parse_exec_output(cli: str, exit_code: int, timed_out: bool, stderr_text: st
     sandbox_m = re.search(r"^sandbox:\s*(.+)$", metadata, re.MULTILINE)
 
     report = out_md_text.strip()
-    sandbox_blocked = bool((exit_code != 0 or not report) and CODEX_SANDBOX_INIT_RE.search(clean_err))
+    sandbox_blocked = bool((exit_code != 0 or not report) and SANDBOX_INIT_RE.search(clean_err))
 
     if timed_out:
         status = "timeout_partial" if report else "timeout"
@@ -169,6 +130,10 @@ def parse_exec_output(cli: str, exit_code: int, timed_out: bool, stderr_text: st
     if cli == "traecli" and report and not restricted:
         result["status"] = "failed"
         anomalies.append("traecli did not confirm --sandbox read-only and --ask-for-approval never")
+    if cli == "traecli" and status == "failed" and not report:
+        errors = re.findall(r"^error:\s*(.+)$", clean_err, re.IGNORECASE | re.MULTILINE)
+        if errors and "model's output was too long" in errors[-1].casefold():
+            result["output_issue"] = "output_limit"
     if cli == "codex" and sandbox_blocked and status == "failed" and not report:
         result["nested_sandbox_blocked"] = True
     return result

@@ -226,12 +226,12 @@ print("OpenAI Codex v0.176.0\\nsession id: cx-cfg\\nmodel: parsed-cx", file=sys.
                 self.assertEqual(agy_res["missing_lenses"], ["security"])
                 self.assertFalse(any("secret123456789" in a for a in agy_res["anomalies"]))
 
-            # 4. probe_codex_sandbox returns ("unknown", False) on unrecognized error.
+            # 4. probe_exec_sandbox returns ("unknown", False) on unrecognized error.
             bad_probe = _write_exec(
                 fake_bin / "codex_unknown", "import sys\nprint('weird err', file=sys.stderr)\nsys.exit(2)\n"
             )
-            self.assertEqual(pexec.probe_codex_sandbox(str(bad_probe)), ("unknown", False))
-            self.assertEqual(pexec.probe_codex_sandbox(str(codex_bin)), ("blocked", True))
+            self.assertEqual(pexec.probe_exec_sandbox("codex", str(bad_probe)), ("unknown", False))
+            self.assertEqual(pexec.probe_exec_sandbox("codex", str(codex_bin)), ("blocked", True))
 
             # 5. run_capture enforces max_stdout_bytes and reports truncation.
             noisy = _write_exec(fake_bin / "noisy", "import sys\nsys.stdout.write('A' * 4096)\n")

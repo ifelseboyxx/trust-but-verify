@@ -12,12 +12,23 @@ from unittest.mock import patch
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills/trust-but-verify/scripts"))
 import adapters
+import dispatch
 import opencode_adapter
 import parsers
 import registry
 
 GOOD = "### Lens: `security`\n- Inspected scope:\n  - a.py:1\n- No findings"
 GAP = "### Lens: ripple\nInspected scope: b.py\n#### Uncovered\nmissing caller"
+FINDING = """### Lens: ripple
+- Inspected scope: cache.py:3, refresh.py:9
+- Review evidence: L3, refresh.py:9 calls cache.py:3. No live host run.
+- Findings:
+  - [P2] Duplicate refresh
+    - Location: cache.py:3
+    - Problem: Empty results bypass the cache.
+    - Evidence: L3, refresh.py:9 retries on each tick.
+    - Target state: Cache empty results.
+    - Verification: Assert one lookup on two ticks."""
 LIMIT = 24
 
 
@@ -26,8 +37,44 @@ class DeliveryTests(unittest.TestCase):
         report = GOOD + "\n" + GAP + "\n### Lens: code-review\nInspected scope: b.py\n[P1] truncated"
         wanted = {"security": "complete", "ripple": "partial", "code-review": "malformed", "architecture": "missing"}
         self.assertEqual(parsers.lens_coverage(report, list(wanted)), wanted)
-        for marker in ("**Uncovered**", "- Uncovered: omission", "`Uncovered`：缺少实现"):
+        for marker in ("**Uncovered**: missing trace", "- Uncovered: omission", "`Uncovered`：缺少实现"):
             self.assertEqual(parsers.lens_coverage(GOOD + "\n" + marker, ["security"]), {"security": "partial"})
+
+    def test_delivery_with_and_without_required_evidence(self):
+        clean = GOOD.replace("No findings", "Review evidence: L3, a.py:1 rejects null. No live run.\nNo findings")
+        for suffix, state in (("", "complete"), ("\nUncovered: missing Windows caller", "partial")):
+            report = clean + "\n" + FINDING + suffix
+            result, calls = self.review(report, "", ["security", "ripple"])
+            self.assertEqual((calls, result["status"]), (1, "success"))
+            self.assertEqual(result["report"], report)
+            self.assertEqual(result["lens_coverage"], {"security": "complete", "ripple": state})
+            summary = dispatch.coverage([result])
+            self.assertEqual(summary["security"]["complete"], ["demo"])
+            self.assertEqual(summary["ripple"]["complete"], ["demo"] if state == "complete" else [])
+
+    def test_ripple_evidence_does_not_replace_the_finding(self):
+        scope, finding = FINDING.split("- Findings:")
+        evidence = "Cleared: refresh.py:4 validates the caller.\n"
+        summary = "Confirmed: Empty results bypass the cache at cache.py:3."
+        for outcome, expected in ((summary, "malformed"), ("Findings:" + finding, "complete")):
+            report = scope + evidence + outcome
+            self.assertEqual(parsers.lens_coverage(report, ["ripple"]), {"ripple": expected})
+
+    def test_gap_cannot_hide_a_truncated_report(self):
+        for section in (
+            "### Lens: ripple\nUncovered: missing caller",
+            FINDING + "\n**Uncovered**",
+            FINDING + "\nUncovered:",
+            FINDING + "\nUncovered: missing caller\n[P1] truncated",
+            FINDING.split("Verification:")[0] + "Uncovered: missing caller",
+        ):
+            with self.subTest(section=section):
+                self.assertEqual(parsers.lens_coverage(section, ["ripple"]), {"ripple": "malformed"})
+
+    def test_salvage_can_deliver_a_gap(self):
+        result, calls = self.review(GOOD, GAP, ["security", "ripple"])
+        self.assertEqual((calls, result["status"], result["salvage"]["status"]), (2, "success", "success"))
+        self.assertEqual(result["lens_coverage"], {"security": "complete", "ripple": "partial"})
 
     def review(self, first, second, lenses, steps=LIMIT, *, timeout=False, salvage_rc=0):
         with tempfile.TemporaryDirectory() as tmp:
@@ -62,9 +109,9 @@ class DeliveryTests(unittest.TestCase):
             self.assertEqual(calls, 2)
             self.assertEqual(result["salvage"]["trigger"], "step_limit")
             self.assertEqual(result["status"], "success")
-        for first, lens, status in ((GOOD, "security", "success"), (GAP, "ripple", "incomplete")):
+        for first, lens in ((GOOD, "security"), (GAP, "ripple")):
             result, calls = self.review(first, "", [lens])
-            self.assertEqual((calls, result["status"]), (1, status))
+            self.assertEqual((calls, result["status"]), (1, "success"))
 
     def test_failed_recovery_keeps_findings(self):
         result, calls = self.review(GOOD, "Still checking", ["security", "ripple"])

@@ -74,7 +74,8 @@ if args[1] == "resume":
     answer = "Retract F01. See a.py:1."
 else:
     assert args[args.index("--sandbox") + 1] == "read-only" and "a.py:1 x = 1" in prompt
-    answer = "### Lens: code-review\\nInspected scope: a.py:1\\nNo findings\\n### Lens: ripple\\nUncovered: no callers"
+    answer = "### Lens: code-review\\nInspected scope: a.py:1\\nNo findings\\n"
+    answer += "### Lens: ripple\\nInspected scope: a.py:1\\nUncovered: no callers"
 print("session id: session1", file=sys.stderr)
 pathlib.Path(args[args.index("-o") + 1]).write_text(answer, encoding="utf-8")
 """,
@@ -89,11 +90,10 @@ pathlib.Path(args[args.index("-o") + 1]).write_text(answer, encoding="utf-8")
                 job = dict(cli="codex", model="review-model", effort="high", lenses=lenses, **fields)
                 jobs = work / "jobs.json"
                 jobs.write_text(json.dumps([job]), encoding="utf-8")
-                summary = self.invoke(
-                    repo, "run", "--work-dir", str(work), "--jobs", str(jobs), "--config", str(root / "cfg")
-                )
+                args = ("--work-dir", str(work), "--jobs", str(jobs), "--config", str(root / "cfg"))
+                summary = self.invoke(repo, "run", *args)
                 result = summary["results"][0]
-                self.assertEqual(result["status"], "success" if "resume_session" in job else "incomplete")
+                self.assertEqual(result["status"], "success")
                 self.assertEqual(result["codex_input_mode"], "supplied")
                 self.assertTrue(summary["baseline"]["clean"] and summary["cleaned_up"] == ("resume_session" in job))
                 return result, summary["baseline"]["digest"]

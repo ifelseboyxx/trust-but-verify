@@ -1,4 +1,4 @@
-"""Regression checks for bounded, numbered Codex evidence."""
+"""Regression checks for bounded, numbered reviewer evidence."""
 
 from __future__ import annotations
 
@@ -31,6 +31,34 @@ class EvidenceTests(unittest.TestCase):
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")
         return target
+
+    def test_whole_repo_inventory_is_opt_in_filtered_and_bounded(self):
+        self.write("gate.py", "limit=2\n")
+        self.write("tests/test_gate.py", "private test content\n")
+        self.write(".gitignore", "ignored.py\n")
+        self.write("ignored.py", "ignored\n")
+        self.write(".hidden.py", "hidden\n")
+        self.write("cert.key", "key\n")
+        outside = self.write("../outside", "outside\n")
+        (self.repo / "link.py").symlink_to(outside)
+        os.link(outside, self.repo / "hard.py")
+
+        def bundle():
+            return evidence.build_evidence(self.repo, "", targets=["gate.py"], include_inventory=True)
+
+        self.assertIn("Uncovered: file inventory unavailable", bundle())
+        subprocess.run(["git", "init", "-q", str(self.repo)], check=True)
+        self.assertNotIn("test_gate.py", evidence.build_evidence(self.repo, "", targets=["gate.py"]))
+        out = bundle()
+        self.assertIn("tests/test_gate.py", out)
+        self.assertIn("gate.py:1 limit=2", out)
+        for excluded in ("private test content", "ignored.py", ".hidden.py", "link.py", "hard.py", "cert.key"):
+            self.assertNotIn(excluded, out)
+        with patch.object(evidence, "MAX_INVENTORY_BYTES", 10):
+            limited = bundle()
+            self.assertIn("Uncovered: file inventory incomplete", limited)
+            self.assertNotIn("test_gate.py", limited)
+            self.assertIn("gate.py:1 limit=2", limited)
 
     def test_hunks_find_enclosing_declaration_and_one_hop_only(self):
         subprocess.run(["git", "init", "-q", str(self.repo)], check=True)

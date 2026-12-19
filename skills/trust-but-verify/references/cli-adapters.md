@@ -15,7 +15,7 @@ Read-only flags apply to a single invocation only; global CLI configs stay untou
 | `grok` | Official | `--permission-mode plan --tools read_file,grep,list_dir --deny MCPTool` with web search, memory and subagents disabled | 1–4 | 1500s | Uses one `--prompt-file` for the Brief and patch, or the session Follow-up. Inspect `stop_reason` on early termination. Only final text supplies review evidence. |
 | `kimi` | Official (**Slow reviewer**) | Cold review injects `--agent-file` (`trust-but-verify-reviewer`) disabling write/shell/web/subagent tools; `-S` Follow-up omits `--agent-file` (Kimi CLI forbids combining them) and inherits the session profile | **1–2** | 1800s | Lacks `--no-mcp` (global MCPs can slow turns) and CLI effort flag; effort requests log `local config (<depth> ignored)`; use the session-less Follow-up form if strict profile re-assertion is required |
 | `codebuddy` | Experimental | `--agent cli --tools Read,Grep,Glob --permission-mode dontAsk --strict-mcp-config --setting-sources user` with a per-run read allowlist and hooks disabled | 1–4 | 900s (3+ Lenses: 1500s) | Select by name, alias or configured preference. Use the CLI default or an exact ID from `codebuddy --help`. Reapply the same restrictions on `--resume`. |
-| `traecli` | Experimental | `exec` and `exec resume` require `--sandbox read-only` and `--ask-for-approval never` | 1–4 | 900s (3+ Lenses: 1500s) | Uses the TRAE CLI login. Passes the selected model and effort explicitly, using `$TRAE_HOME/traecli.toml` (default `~/.trae/traecli.toml`) for defaults. Treat `trae` as a separate name during resolution. |
+| `traecli` | Experimental | `exec` and `exec resume` require `--sandbox read-only` and `--ask-for-approval never` | 1–4 (whole-repository Cold review: 1) | 900s (whole-repository Cold review or 3+ Lenses: 1500s) | Uses the TRAE CLI login. Passes the selected model and effort explicitly, using `$TRAE_HOME/traecli.toml` (default `~/.trae/traecli.toml`) for defaults. Treat `trae` as a separate name during resolution. |
 | `mcode` (`minimax`) | Experimental | Prompt guard + post-run SHA-256 **Zero-write baseline** only (cannot block writes upfront) | 1–4 | 900s (3+ Lenses: 1500s) | Clamps `--effort` to `effortOptions` in `~/.minimax/config.yaml` when declared; inform users upfront that writes are checked post-run only |
 
 ## 2. Execution Mode Routing, Review Depth, and Provenance
@@ -31,7 +31,7 @@ python3 <skill_dir>/scripts/audit_runner.py probe [--cli codex,claude,opencode] 
 - **Reviewer priority for an explicit external request without a named Reviewer**: Select the first installed non-self Reviewer in this order. Use `host_preferred_reviewer.<host>` first, then `claude` followed by `agy` for a Codex Host, or `codex` for other Hosts. Then use the first remaining non-self Reviewer in the table above, skipping `codebuddy` and `traecli` unless explicitly selected. If none is available, report the gap and review locally unless the user forbids substitution. A configured preference alone never initiates external review.
 - **Review depth** (adjusts reasoning effort only, leaving the model unchanged):
   - `light` -> `low`
-  - `standard` -> follow user config `effort`, or omit the effort flag to follow local CLI config
+  - `standard` -> use the Reviewer setting, then the local CLI effort. For whole-repository TRAE CLI Cold reviews with DeepSeek Flash, the runner lowers inherited local `xhigh` to `high` to leave room for the report. The probe shows this in `whole_repo.effort` with `effort_source: whole_repo`. Leave inherited effort out of the Batch. Explicit effort, depth overrides and Reviewer settings take precedence.
   - `deep` -> `xhigh`
   - When a Reviewer declares supported effort options (`mcode` `effortOptions`, `opencode` `variants`), the runner clamps to the nearest option and emits a note. Surface CLI rejections of unsupported flags or efforts directly in Provenance rather than retrying silently.
 
@@ -39,7 +39,7 @@ For each Cold review, including post-fix reviews, honor explicit choices and res
 
 A completed probe exits 0 even if a name needs clarification. Read the full stdout JSON, including `user_config`. An absent optional file gives `{"loaded": false}`. Surface a nonempty `user_config.error`. Named probes omit model inventories. Omit `--cli` for a full inventory. `--offline` uses local configuration for model discovery.
 
-Check `reviewers[requested_name].status` for every requested name. Dispatch only `resolved` entries within their effective `lens_budget`. For a model override, recheck the cap against [user config](#3-optional-user-config-configtrust-but-verifyconfigjson).
+Check `reviewers[requested_name].status` for every requested name. Dispatch only `resolved` entries within their effective `lens_budget`. For a whole-repository TRAE CLI Cold review, read `lens_budget`, `recommended_timeout_sec` and `timeout_source` from `reviewers[requested_name].whole_repo`, including for aliases. For a model override, recheck the cap against [user config](#3-optional-user-config-configtrust-but-verifyconfigjson).
 
 - `resolved` gives the CLI, model selection, `model_source` and effective `lens_budget`. Read `recommended_timeout_sec` and `timeout_source` as the single-Lens estimate. The runner applies the actual Lens count at dispatch. Check installation and capabilities in `clis[cli]` separately. Grok's `flag_support` checks local help only. Treat `unsupported` as unavailable and `runtime_compatibility: unknown` as untested.
 - `ambiguous` lists matching model IDs in `candidates`. Use an explicit user choice, otherwise clarify or record the gap. A previous run, a depth label or the order of candidates cannot select a model.
@@ -49,12 +49,13 @@ Configured aliases take precedence over discovery. For names outside the CLI reg
 
 ### Nested sandbox procedure
 
-When `probe` reports `nested_sandbox_blocked: true`, keep Codex or its alias in `jobs.json`. The probe tests a shell command. Codex can still review material sent through stdin. Never request a sandbox exemption or ask the user to choose a fallback.
+When `clis[cli].nested_sandbox_blocked` is true, keep the selected Codex or TRAE CLI Reviewer in `jobs.json`. The runner probes a shell command again at dispatch. Never request a sandbox exemption or ask the user to choose a fallback.
 
 - **Prepare the evidence.** Set `diff_path` for a patch. The runner numbers matching working-tree lines and searches Git-visible source for possible definitions, callers and tests by symbol. Text matches are leads. Check them locally. Use `targets` for explicit repository-relative source files, including file-only reviews and Follow-ups. Preserve the original question.
 - **Keep the scope explicit.** Excerpts are limited to 96 KiB per Batch. Hidden, ignored, linked, binary, oversized or mismatched sources can leave gaps. Split large scopes or supply additional in-scope evidence in the Brief. Report incomplete checks as `Uncovered` and unresolved Follow-ups as `Inconclusive`.
-- **Dispatch Codex.** The runner checks the sandbox again. When blocked, it keeps `read-only`, disables shell tools and passes the Brief or Follow-up plus any patch contents via stdin. Report the actual result. A failed Codex call never authorizes a local replacement.
-- **Existing explicit opt-in.** Only set `allow_nested_sandbox_fallback: true` on the user's explicit instruction. That setting or a loaded `reviewers.codex.allow_nested_sandbox_fallback: true` uses `danger-full-access` when blocked. Disclose this before dispatch. The Brief and post-run SHA-256 check cannot prevent writes.
+- **Codex** reviews supplied materials only by default. When blocked, the runner keeps `read-only`, disables shell tools and passes the Brief or Follow-up plus any patch contents via stdin. A failed Codex call never authorizes a local replacement.
+- **TRAE CLI** keeps read-only mode and receives the same evidence. Ask it to use only native `Read` for additional named files. Avoid Bash, Glob and Grep. A whole-repository Cold review includes a filtered Git file list (up to 12 KiB within the 96 KiB budget). A `security` Batch with explicit `targets` receives its assigned paths instead. A path alone earns no coverage. Include relevant workflow excerpts or command results in the Brief when needed.
+- **Codex only**. Set `allow_nested_sandbox_fallback: true` only on the user's explicit instruction. That setting or a loaded `reviewers.codex.allow_nested_sandbox_fallback: true` uses `danger-full-access` when blocked. Disclose this before dispatch. The Brief and post-run SHA-256 check cannot prevent writes.
 
 ## 3. Optional User Config (`~/.config/trust-but-verify/config.json`)
 
@@ -79,8 +80,9 @@ Use `user_config` from the probe. The runner honors `$XDG_CONFIG_HOME` and works
 
 ## 4. Operational Notes
 
+- **Literal skill examples.** Keep quoted examples verbatim in Briefs and Follow-ups. Codex and TRAE CLI can expand skill names inside code spans before the model receives them. The runner escapes dollar prefixes in stdin and puts a text instruction before leading slash commands. This also covers supplied patches and source excerpts.
 - **`kimi` slow sessions**: Cap at 1–2 Lenses per Batch; on timeout, `stream-json` preserves partial output as `timeout_partial`.
-- **Timeouts** apply per Batch. The first matching rule wins. Use an explicit Batch `timeout_sec`, then the Reviewer setting, then 1800s for slow reviewers, 1500s for Grok, OpenCode or three or more Lenses, and 900s otherwise. Honor user limits. Leave the estimate out of `jobs.json` so a larger Batch gets its full budget.
+- **Timeouts** apply per Batch. The first matching rule wins. Use an explicit Batch `timeout_sec`, then the Reviewer setting, then 1800s for slow reviewers, 1500s for a whole-repository TRAE CLI Cold review, Grok, OpenCode or three or more Lenses, and 900s otherwise. Honor user limits. Leave the estimate out of `jobs.json` so dispatch can apply the correct budget.
 - **Attachments**. Claude, CodeBuddy, agy and Kimi pass only a fresh `work_dir/attachments-*/` directory to `--add-dir`. OpenCode uses the same scope for external reads. It contains the assigned Brief and optional patch. Session resumes request no new attachment grant.
 - **Stream limits**. Claude, CodeBuddy, Kimi and OpenCode fail the affected round if the runner truncates a JSONL line or stream. Exclude that round from coverage. A truncated OpenCode stream cannot trigger salvage or supply recovered sections.
 - **OpenCode** Batches share one model discovery per provider. A startup model lookup failure before any review activity allows one metadata refresh and retry within the original timeout.
@@ -117,7 +119,18 @@ Omit `timeout_sec` unless the user sets a limit or observed runtime calls for a 
 ]
 ```
 
-Every Batch requires a non-empty `lenses` array. Omit `diff_path` when `prepare` returns no patch. Other optional fields include `targets` (array of repository-relative source files for Codex without shell access), `effort`, `depth` (`light` | `standard` | `deep`), `timeout_sec` (1–7200) and `allow_nested_sandbox_fallback` (boolean, default `false`).
+Every Batch requires a non-empty `lenses` array. Omit `diff_path` when `prepare` returns no patch.
+- Set `"whole_repo": true` on **each** whole-repository TRAE CLI Cold review Batch (one Lens per Batch). Omit it for scoped reviews and Follow-ups. This boolean defaults to `false`. The runner never infers scope from an absent patch.
+- For Codex or TRAE CLI without shell access, set `targets` to an ordered array of key repository-relative source files for this Lens, including relevant tests. Put the most important files first. Use exact paths without globs.
+- Other optional fields include `effort`, `depth` (`light` | `standard` | `deep`), `timeout_sec` (1–7200) and `allow_nested_sandbox_fallback` (Codex only, boolean, default `false`).
+
+### Whole-repository TRAE CLI security
+
+Map the entry points, trust boundaries and assets before splitting. Keep a small review or a single connected flow together. If independent modules require separate investigations, give each a `security` Batch with a distinct ID and Brief. Keep the total within 12 Batches by grouping related flows.
+
+- Keep `"whole_repo": true` and `"lenses": ["security"]` on each part. Set `targets` to the entry points, guards, consumers and tests for its flows. Include shared files where needed. Assign each cross-module handoff to one Batch end to end.
+- Name the flows and relevant checks in each Brief. Include only the applicable criteria. Ask for a short source trace per decision, one sentence per finding field and an `Uncovered` line per gap. Omit repeated code and unrelated checklists.
+- Check all boundaries against the plan during Host-grounding. Preserve supported findings from individual Batches even if a different part fails.
 
 ### Follow-up Batches
 
@@ -170,6 +183,8 @@ python3 <skill_dir>/scripts/audit_runner.py cancel --work-dir "<work_dir>" --onl
 
 Report failed Codex Batches with their uncovered Lenses. For other failures, retry at most once after the cause is resolved, counting any runner retry. Report cancellations and keep cancelled Batches stopped.
 
+For TRAE CLI `output_issue: output_limit`, report the output limit. A longer timeout cannot change it. To change scope or effort, start a new Cold review of the affected scope and preserve explicit user choices. Never repeat an unchanged Batch just to increase the timeout after this error.
+
 After a clean baseline check, group eligible IDs into one retry using the same workspace, full Batch list and output path. `--only` verifies the baseline again and preserves the other Batches in original order. Pass one ID or a comma-separated list of distinct IDs. Change only `timeout_sec` in any Batch, keeping every model, Lens list, Brief and patch unchanged. Selected Batches run in parallel. A changed review scope requires a new Cold review. Each accepted rerun stores up to ten earlier results in `attempts`. A new full run starts a fresh result set.
 
 ```bash
@@ -182,11 +197,11 @@ python3 <skill_dir>/scripts/audit_runner.py run --repo "<repo_root>" --work-dir 
 
 Inspect each Batch separately. Identify model and effort from Reviewer output (`parsed`) first, then the selected values with their sources, local CLI settings (`local config`) and finally `CLI default`.
 
-- Read `results[].id`, `cli`, `status`, `exit_code`, `session_id`, `model`, `model_source`, `effort`, `effort_source`, `report`, `notes` and `anomalies`. Include `retry`, `salvage` and prior `attempts` when present. For Codex, `codex_input_mode: supplied` identifies a review limited to supplied material. `nested_sandbox_blocked` can also surface during execution.
+- Read `results[].id`, `cli`, `status`, `exit_code`, `session_id`, `model`, `model_source`, `effort`, `effort_source`, `report`, `notes` and `anomalies`. Include `retry`, `salvage` and prior `attempts` when present. `codex_input_mode: supplied` identifies a review limited to supplied material. `traecli_input_mode: supplied_with_read` allows additional native file reads. `nested_sandbox_blocked` can also surface during execution.
 - Check `timeout_sec` and `timeout_source` on executed Batches. A Grok `output_issue` distinguishes `timeout_no_output`, `timeout_truncated_output` and `invalid_json`. For OpenCode `salvage`, inspect `trigger`, `status`, `duration_sec`, `effort` (when present) and `failure_reason`: treat a recovered salvage and any effort step-down in `notes` as delivered (a recovered timeout retains `timeout_partial`), and reserve retries for resolved external failures.
-- Cold review `success` requires all assigned sections to pass structural checks. `incomplete` preserves usable text. Other terminal statuses are `timeout_partial`, `timeout`, `failed` and `cancelled`. Follow-ups use the direct-answer evidence check.
-- `lens_coverage` distinguishes `complete`, `partial` (explicit evidence gap), `missing` (no section) and `malformed` (incomplete structure). `missing_lenses` lists absent sections. Preserve usable text from incomplete and timed-out Batches for Step 5 and report any salvage outcome.
-- For each Cold review Lens, `coverage` gives `assigned` and `complete` Batch IDs, distinct `models`, their `count`, `single_model` and `unidentified` Batch IDs. Failed or cancelled Batches get no credit. Identify repeated or shared models before claiming independence.
+- For Cold reviews, `status` describes delivery. A normal exit with every section delivered yields `success`, even with evidence gaps. A `missing` or `malformed` section yields `incomplete`. Preserve CLI stop reasons, failures, cancellations and timeouts. Follow-ups use the direct-answer evidence check.
+- Read `lens_coverage` even on `success`. A delivered section is `complete` or `partial` (explicit `Uncovered` gap). A `malformed` section lacks required structure. A `missing` section is absent. Only absent sections appear in `missing_lenses`. Keep useful text for Step 5. A clean run with partial coverage retains the workspace for inspection until cleanup.
+- For each Cold review Lens, `coverage` lists `assigned` and `complete` Batch IDs, distinct `models`, their `count`, `single_model` and `unidentified` Batch IDs. Only `complete` sections from `success`, `incomplete` or `timeout_partial` Batches can receive credit. For whole-repository TRAE CLI security, a model receives credit only after all its Batches complete. Apply Step 5 before counting independent coverage.
 
 ### Cleanup
 

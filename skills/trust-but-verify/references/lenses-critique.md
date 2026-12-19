@@ -39,8 +39,7 @@ Inject only the Lenses selected for this Batch into the Brief. Every Lens obeys 
   1. **Single safety premise**: Identify the decisive fact or two supporting safety and state their evidence tier. If a required path cannot be traced, mark that check `Uncovered` and the safety claim `Inconclusive`.
   2. **Four propagation chains**: Inspect **cross-module coupling** (callers/callees, wire/data formats, lifecycle order, concurrency), **user/caller behavior** (contract expectations, misuse traps), **system complexity** (new branches, dual paths, state combinations), and **long-term maintenance** (whether future sibling edits turn into shotgun surgery).
      For a shared action, trace each affected entry point to its handler and the caller's next decision. Compare guards, side effects and rollback across the paths. Cite where paths diverge or the common guard they reach.
-  3. **Separate confirmed risks from cleared areas**: List confirmed risks separately from checked-and-cleared items (`Cleared` + `file:line` basis).
-- **Exit criterion**: Single safety premise with evidence tier, all four propagation chains covered (`No material ripple` when none), and split Confirmed vs `Cleared` lists.
+- **Exit criterion**: In `Review evidence`, give the safety premise with its tier, the result for each of the four chains and the `Cleared` paths with `file:line` evidence. Report each confirmed risk once under `Findings` using the Brief's finding block.
 
 ## `cross-domain` — Cross-Domain Engineering Paradigm Comparison
 
