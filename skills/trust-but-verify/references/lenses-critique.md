@@ -57,7 +57,7 @@ Inject only the Lenses selected for this Batch into the Brief. Every Lens obeys 
   1. Attack the Brief's `Intent` with concrete, reproducible counterexamples (exact inputs, interleaved timings, out-of-order events, empty/extreme values, concurrency races, platform quirks, partial writes), focusing strictly on hard defects.
   2. Probe the 2–3 most fragile core assumptions, check whether failure degrades safely or corrupts data silently, and tag every counterexample with its evidence tier (`L2` / `L3` / `L4`).
   3. Re-evaluate after impact: does the design need only a localized patch, or was a core premise falsified requiring redesign?
-- **Exit criterion**: Every claim anchored to the violated `Intent`, concrete counterexample, and evidence tier, ending with a clear `Patchable` vs `Redesign required` verdict.
+- **Exit criterion**: Every claim anchored to the violated `Intent`, concrete counterexample, and evidence tier. Give a clear `Patchable` vs `Redesign required` verdict in `Review evidence`.
 
 ## `cognitive` — Next-Day Maintainer Cognitive Load Audit
 

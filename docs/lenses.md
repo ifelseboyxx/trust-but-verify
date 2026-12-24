@@ -1,14 +1,14 @@
-# What `trust-but-verify` Verifies: 18 Named Lenses
+# What `trust-but-verify` Verifies: 19 Named Lenses
 
 [Back to README](../README.md) | English | [简体中文](lenses.zh-CN.md)
 
-`trust-but-verify` inspects code diffs, design docs, web and native apps, and repository history across **4 categories and 18 named Lenses**. Each Lens lives in `skills/trust-but-verify/references/lenses-*.md` with its own checklist and exit criterion, loaded on demand only when active in the current turn.
+`trust-but-verify` inspects code diffs, design docs, agent instructions, web and native apps, and repository history across **4 categories and 19 named Lenses**. Each Lens lives in `skills/trust-but-verify/references/lenses-*.md` with its own checklist and exit criterion, loaded on demand only when active in the current turn.
 
-![What trust-but-verify verifies: 18 Named Lenses](../assets/lenses.svg)
+![What trust-but-verify verifies: 19 Named Lenses](../assets/lenses.svg)
 
-## Core Engineering (4)
+## Core Engineering (5)
 
-These four Lenses support **live upstream skill composition**. When matching third-party skills exist in standard local skill directories, the **Host agent** reads them live, strips write and interactive steps, and injects their review criteria into the Brief. When absent, built-in offline baselines take over automatically and Provenance notes `Lens Fallback`.
+`code-review`, `security`, `web-ui` and `architecture` support **live upstream skill composition**. When matching third-party skills exist in standard local skill directories, the **Host agent** reads them live, strips write and interactive steps, and injects their review criteria into the Brief. When absent, built-in offline baselines take over automatically and Provenance notes `Lens Fallback`. `agent-docs` always uses its built-in checks.
 
 | Lens | Focus |
 | :--- | :--- |
@@ -16,18 +16,19 @@ These four Lenses support **live upstream skill composition**. When matching thi
 | `security` | Check authorization, input validation, sensitive data and trust boundaries using STRIDE. Compare each worker’s or turn’s access scope with the intended files or records. Distinguish a grant from an actual read. |
 | `web-ui` | DOM semantics, keyboard access, browser history, focus recovery and layout with long or late content, including H5 pages inside a WebView |
 | `architecture` | Module boundaries, dependency direction, deep-module seams, and structural soundness checked against `GLOSSARY.md` and ADRs |
+| `agent-docs` | Check a `SKILL.md`, `AGENTS.md` or other text that an agent follows. Does it load when intended on every target Host? Does each step end in a condition the agent can observe? Do the steps contain every rule that all runs need? Do repeated rules match each other and the scripts and CI they describe? |
 
 ### Standard Local Skill Resolution Order
 
-Checked in order (first match wins):
+Checked in order (first match wins). Your own skills come first. A skill in the reviewed repository is used only when you have none installed, and the report names its path.
 
-1. `./.agents/skills/<path>`
-2. `./.claude/skills/<path>`
-3. `./.codex/skills/<path>`
-4. `~/.agents/skills/<path>`
-5. `~/.claude/skills/<path>`
-6. `~/.codex/skills/<path>`
-7. `~/.gemini/config/skills/<path>`
+1. `~/.agents/skills/<path>`
+2. `~/.claude/skills/<path>`
+3. `~/.codex/skills/<path>`
+4. `~/.gemini/config/skills/<path>`
+5. `./.agents/skills/<path>`
+6. `./.claude/skills/<path>`
+7. `./.codex/skills/<path>`
 
 ## Critical Thinking (7)
 
@@ -64,7 +65,7 @@ For a claim that mobile checkout loads faster, a diff can suggest a cause and a 
 
 ## Scenario Auto-Routing
 
-You can name specific Lenses or say “motion only”. Otherwise the Host selects Lenses by review goal and counts each Lens once across matching scenarios.
+You can name specific Lenses or say “motion only”. Otherwise the Host selects Lenses by review goal and counts each Lens once across matching scenarios. When uncommitted changes contain both code and a `SKILL.md`, a plain “review my changes” adds `agent-docs` to the code Lenses. The report lists the instruction defects in their own row.
 
 Choose by the behavior being reviewed. For a platform-specific question, use only its Lens. In a hybrid editor, `web-ui` checks the page's back link and browser history. `app-ui` checks how the host handles system Back. If both are in scope, combine the two rows. `ripple` compares the two paths for unsaved edits, and `ux-friction` checks whether users can cancel and continue editing. Count any shared defect once.
 
@@ -72,6 +73,7 @@ Choose by the behavior being reviewed. For a platform-specific question, use onl
 | :--- | :--- | :--- |
 | Code or branch diff, CLI or API contract | `code-review`, `ripple` | Add `security` when touching input parsing, auth, file/path operations, external integrations, or sensitive data |
 | Design, spec, or refactor | `reframe`, `adversarial`, `ripple` | Add `architecture` for core module boundaries; add `alternatives` when option trade-offs matter |
+| Skills, `AGENTS.md` or other agent instructions, alone or inside a larger change | `agent-docs`, `ripple` | Add `security` when they grant tools, run commands on load or act on untrusted input |
 | Web / H5 | `web-ui`, `ux-friction` | Add `motion` for animated feedback or transitions and `ripple` for shared entry points |
 | Native app interaction | `app-ui`, `ux-friction`, `ripple` | Add `motion` for transitions or animated feedback |
 | Web speed, Core Web Vitals or a web performance claim | `web-performance` | Add UI Lenses only for separate interaction concerns |

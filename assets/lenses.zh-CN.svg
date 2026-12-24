@@ -18,33 +18,38 @@
   <rect width="1240" height="638" rx="12" fill="#fafbfc"/>
   <rect width="1240" height="638" rx="12" fill="url(#dotGrid)"/>
   <text x="36" y="42" class="top-title">trust-but-verify</text>
-  <text x="206" y="42" class="top-sub">到底审查什么：4 大类共 18 个具名审查透镜（按场景自动路由或显式点名）</text>
+  <text x="206" y="42" class="top-sub">到底审查什么：4 大类共 19 个具名审查透镜（按场景自动路由或显式点名）</text>
   <line x1="36" y1="56" x2="1204" y2="56" stroke="#e6ebf2" stroke-width="1"/>
   <rect x="36" y="74" width="1168" height="144" rx="13" fill="#f5f3ff" stroke="#5b46f6" stroke-width="1.5"/>
   <circle cx="56" cy="96" r="3.6" fill="#5b46f6"/>
-  <text x="68" y="100" class="grp-name">基础工程审查 · 4</text>
-  <text x="1186" y="99.5" text-anchor="end" class="grp-tag">+ 实时组合本机上游 Skill（7 路径首命中，缺失自动回退内置基线）</text>
+  <text x="68" y="100" class="grp-name">基础工程审查 · 5</text>
+  <text x="1186" y="99.5" text-anchor="end" class="grp-tag">前 4 个实时组合本机上游 Skill（7 路径首命中，缺失自动回退内置基线）</text>
   <line x1="52" y1="112" x2="1188" y2="112" stroke="#e2dcfe" stroke-width="1"/>
-  <rect x="52" y="124" width="272" height="78" rx="9" fill="#ffffff" stroke="#d8d2fb" stroke-width="1.2"/>
+  <rect x="52" y="124" width="216" height="78" rx="9" fill="#ffffff" stroke="#d8d2fb" stroke-width="1.2"/>
   <circle cx="68" cy="144" r="3" fill="#5b46f6"/>
   <text x="78" y="148" class="lens-slug">code-review</text>
   <text x="68" y="170" class="lens-desc">按规范和需求分别检查逻辑与边界条件</text>
-  <text x="68" y="188" class="lens-desc">核对 CLI 输出契约、任务状态与调用方行为</text>
-  <rect x="340" y="124" width="272" height="78" rx="9" fill="#ffffff" stroke="#d8d2fb" stroke-width="1.2"/>
-  <circle cx="356" cy="144" r="3" fill="#5b46f6"/>
-  <text x="366" y="148" class="lens-slug">security</text>
-  <text x="356" y="170" class="lens-desc">授权范围、输入校验与敏感数据</text>
-  <text x="356" y="188" class="lens-desc">信任边界、STRIDE 威胁建模与全栈漏洞</text>
-  <rect x="628" y="124" width="272" height="78" rx="9" fill="#ffffff" stroke="#d8d2fb" stroke-width="1.2"/>
-  <circle cx="644" cy="144" r="3" fill="#5b46f6"/>
-  <text x="654" y="148" class="lens-slug">web-ui</text>
-  <text x="644" y="170" class="lens-desc">语义化 HTML、键盘操作与焦点恢复</text>
-  <text x="644" y="188" class="lens-desc">长文本和延迟加载对布局的影响</text>
-  <rect x="916" y="124" width="272" height="78" rx="9" fill="#ffffff" stroke="#d8d2fb" stroke-width="1.2"/>
-  <circle cx="932" cy="144" r="3" fill="#5b46f6"/>
-  <text x="942" y="148" class="lens-slug">architecture</text>
-  <text x="932" y="170" class="lens-desc">模块边界、依赖方向与架构合理性</text>
-  <text x="932" y="188" class="lens-desc">对照 GLOSSARY 与 ADR 识别深模块接缝</text>
+  <text x="68" y="188" class="lens-desc">CLI 输出契约、任务状态与调用方行为</text>
+  <rect x="282" y="124" width="216" height="78" rx="9" fill="#ffffff" stroke="#d8d2fb" stroke-width="1.2"/>
+  <circle cx="298" cy="144" r="3" fill="#5b46f6"/>
+  <text x="308" y="148" class="lens-slug">security</text>
+  <text x="298" y="170" class="lens-desc">授权范围、输入校验与敏感数据</text>
+  <text x="298" y="188" class="lens-desc">信任边界、STRIDE 与全栈漏洞</text>
+  <rect x="512" y="124" width="216" height="78" rx="9" fill="#ffffff" stroke="#d8d2fb" stroke-width="1.2"/>
+  <circle cx="528" cy="144" r="3" fill="#5b46f6"/>
+  <text x="538" y="148" class="lens-slug">web-ui</text>
+  <text x="528" y="170" class="lens-desc">语义化 HTML、键盘操作与焦点恢复</text>
+  <text x="528" y="188" class="lens-desc">长文本和延迟加载对布局的影响</text>
+  <rect x="742" y="124" width="216" height="78" rx="9" fill="#ffffff" stroke="#d8d2fb" stroke-width="1.2"/>
+  <circle cx="758" cy="144" r="3" fill="#5b46f6"/>
+  <text x="768" y="148" class="lens-slug">architecture</text>
+  <text x="758" y="170" class="lens-desc">模块边界、依赖方向与架构合理性</text>
+  <text x="758" y="188" class="lens-desc">对照术语表与 ADR 识别深模块接缝</text>
+  <rect x="972" y="124" width="216" height="78" rx="9" fill="#ffffff" stroke="#d8d2fb" stroke-width="1.2"/>
+  <circle cx="988" cy="144" r="3" fill="#5b46f6"/>
+  <text x="998" y="148" class="lens-slug">agent-docs</text>
+  <text x="988" y="170" class="lens-desc">Skill、AGENTS.md 等 Agent 指令</text>
+  <text x="988" y="188" class="lens-desc">加载时机、步骤、规则与一致性</text>
   <rect x="36" y="234" width="1168" height="196" rx="13" fill="#ffffff" stroke="#d8dee9" stroke-width="1.2"/>
   <circle cx="56" cy="256" r="3.6" fill="#7c3aed"/>
   <text x="68" y="260" class="grp-name">批判性思维 · 7</text>
@@ -120,5 +125,5 @@
   <text x="1068" y="520" class="lens-slug">web-performance</text>
   <text x="1058" y="540" class="lens-desc">加载、交互响应</text>
   <text x="1058" y="557" class="lens-desc">与布局稳定性</text>
-  <text x="36" y="614" class="foot">自动路由示例　CLI 契约 → code-review + ripple　·　原生应用 → app-ui + ux-friction + ripple　·　Web/H5 → web-ui + ux-friction　·　涉及动效 → 加 motion　·　网页速度 → web-performance</text>
+  <text x="36" y="614" class="foot">自动路由示例　CLI 契约 → code-review + ripple · Skill → agent-docs + ripple · 原生应用 → app-ui + ux-friction + ripple · Web/H5 → web-ui + ux-friction · 涉及动效 → 加 motion · 网页速度 → web-performance</text>
 </svg>

@@ -4,7 +4,28 @@ All notable changes to `trust-but-verify` are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.8.0] - 2026-12-25
+
+### Added
+
+- `agent-docs`, a Lens for skills, `AGENTS.md` and other agent instructions. It checks when each document loads, how each step ends, where required rules sit and whether repeated rules agree.
+- A default route for agent instructions. It selects `agent-docs` and `ripple`, also when a `SKILL.md` is part of a code change. It adds `security` when the instructions grant tools, run commands on load or act on untrusted input.
+- Offline evaluation cases for agent instructions and for instructions hidden in reviewed content, in `tests/evaluation/cases/`.
+
+### Changed
+
+- Upstream Lenses look in the user's own skill folders before the reviewed repository. A repository can no longer replace criteria that the user installed. If only the repository has a matching skill, the report names its path.
+- Local reviews and both Brief templates treat repository content as data, never as instructions. Before, only Grok and shell-restricted Codex and TRAE CLI runs received this rule.
+- Local reviews run project code, tests and builds in a temporary copy outside the repository. Running them in place could leave caches or build output there.
+
+### Fixed
+
+- Lens criteria no longer ask for counts or a verdict on the last line of a section. A clean section that did so failed the format check and lost its coverage.
+- A question about a finding from a local review no longer starts a new review while the workspace is unchanged.
+- Local mode reads `default_output_language` from `$XDG_CONFIG_HOME` when it is set.
+- When a Reviewer name matches several models, the Host records the gap, lists the candidates and continues with the resolved Reviewers. The adapter reference also allowed it to stop and ask, which contradicted Step 1.
+- The Codex `short_description` is within the 25 to 64 characters that Codex asks for.
+- The verification gate in `AGENTS.md` includes `ruff format --check`, which CI already required.
 
 ## [0.7.0] - 2026-12-19
 

@@ -1,20 +1,20 @@
 # Upstream Engineering Lenses (Live Local Skills + Built-In Baselines)
 
-Resolve each requested upstream Lens from standard local skill directories first. When a matching skill exists, read it live, strip write or interactive steps, and inject its review criteria into the Brief so external **Reviewers** apply that standard read-only. When absent, use the built-in offline baseline below and record `Lens Fallback` in the Final Report's Provenance section.
+Resolve each requested upstream Lens from standard local skill directories first. When a matching skill exists, read it live, strip write or interactive steps, and inject its review criteria into the Brief so external **Reviewers** apply that standard read-only. When absent, use the built-in offline baseline below and record `Lens Fallback` in the Final Report's Provenance section. When the match comes from the reviewed repository, record its path there too.
 
 For each selected Lens, include its **Shared checks** with either source. Apply them only to the named scenario. Record a missing decisive check as `Uncovered`.
 
 ## Standard Local Skill Resolution Order (First Match Wins)
 
-Check project-local skill directories first, then user-global standard directories:
+Check the user's own directories first, then the reviewed repository. A repository must not replace criteria that the user installed.
 
-1. `./.agents/skills/<path>`
-2. `./.claude/skills/<path>`
-3. `./.codex/skills/<path>`
-4. `~/.agents/skills/<path>`
-5. `~/.claude/skills/<path>`
-6. `~/.codex/skills/<path>`
-7. `~/.gemini/config/skills/<path>`
+1. `~/.agents/skills/<path>`
+2. `~/.claude/skills/<path>`
+3. `~/.codex/skills/<path>`
+4. `~/.gemini/config/skills/<path>`
+5. `./.agents/skills/<path>`
+6. `./.claude/skills/<path>`
+7. `./.codex/skills/<path>`
 
 ---
 
@@ -27,7 +27,7 @@ Check project-local skill directories first, then user-global standard directori
 - **Built-in offline baseline**:
   - **Standards axis**: Check repository standards first (`AGENTS.md`, `CODING_STANDARDS.md`, `CONTRIBUTING.md`, etc.), then apply Fowler's 12 smells (Mysterious Name, Duplicated Code, Feature Envy, Data Clumps, Primitive Obsession, Repeated Switches, Shotgun Surgery, Divergent Change, Speculative Generality, Message Chains, Middle Man, Refused Bequest) as `P3` judgment calls. Repository standards override defaults; skip checks already enforced by linters/formatters.
   - **Spec axis**: Locate the referenced spec, issue, PR description, or `docs/`/`specs/` document and quote requirements verbatim to identify missing behavior, scope creep, or wrong implementations. State `No spec available` when none exists.
-  - Conclude with separate per-axis counts and top finding for `Standards` and `Spec`.
+  - In `Review evidence`, give separate per-axis counts and the top finding for `Standards` and `Spec`.
 
 ## `security` — Trust Boundaries, STRIDE, and Full-Stack Hardening
 

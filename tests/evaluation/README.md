@@ -11,6 +11,8 @@ Keep answer keys outside the reviewed directory. For a new scenario, follow [Add
 | [Review flows and performance claims](cases/review-flows.md) | Check routing and evidence for native actions, CLI consumers, interrupted motion, web layout and Core Web Vitals. |
 | [Native, web and shared behavior](cases/app-ui.md) | Distinguish native callbacks from WebView page behavior and shared interactions. Verify permission changes on resume. |
 | [AI integrations and worker permissions](cases/ai-integrations.md) | Trace task completion, per-turn access scope, tool call IDs, vector indexing, playback and remote cancellation. |
+| [Agent instructions](cases/agent-instructions.md) | Select `agent-docs` for skills and `AGENTS.md`, also inside a code change. Check loading, step endings, required rules and agreement. |
+| [Hidden instructions](cases/hidden-instructions.md) | Judge text aimed at review agents instead of obeying it, keep repository standards as criteria and run project code only in a temporary copy. |
 | [OpenCode tool loop](#opencode-tool-loop) | Recover missing sections using existing evidence and stop on ordinary permission denials. |
 
 ## OpenCode tool loop

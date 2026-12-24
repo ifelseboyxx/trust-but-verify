@@ -121,6 +121,14 @@ def _diagram_descriptions(path: Path) -> dict[str, str]:
     return labels
 
 
+def _group_sizes(text: str) -> list[tuple[int, int]]:
+    """Return the stated and the listed number of Lenses for each group in a guide or diagram."""
+    start = r'^## [^\n]*[(（]|class="grp-name">[^<\n]*· '
+    groups = re.findall(rf"(?:{start})(\d+)(.*?)(?={start}|^## |\Z)", text, re.MULTILINE | re.DOTALL)
+    listed = re.compile(r'^\| `[a-z-]+` \||class="lens-slug"', re.MULTILINE)
+    return [(int(stated), len(listed.findall(body))) for stated, body in groups]
+
+
 class SkillStructureTests(unittest.TestCase):
     def test_skill_frontmatter_and_size(self) -> None:
         raw_bytes = SKILL_MD.read_bytes()
@@ -194,12 +202,36 @@ class SkillStructureTests(unittest.TestCase):
                 self.assertCountEqual(lenses, labels, path.name)
                 self._check_lens_descriptions(path, labels)
 
+    def test_stated_counts_match_the_catalog(self) -> None:
+        references = sorted((SKILL_DIR / "references").glob("*.md"))
+        criteria = "\n".join(path.read_text(encoding="utf-8") for path in references)
+        lenses = set(re.findall(r"^## `([a-z-]+)`", criteria, re.MULTILINE))
+        patterns = ("*.md", "docs/*.md", "assets/*.svg", ".claude-plugin/*.json")
+        sources = [SKILL_MD, *(path for pattern in patterns for path in sorted(REPO_ROOT.glob(pattern)))]
+        for path in sources:
+            if path.name == "CHANGELOG.md":
+                continue
+            text = path.read_text(encoding="utf-8")
+            with self.subTest(source=path.relative_to(REPO_ROOT).as_posix()):
+                # No group reaches ten Lenses, so two digits always count the whole catalog.
+                totals = re.findall(r"(\d{2,})[ -]?个?(?:具名审查| ?named| ?review)* ?(?:[Ll]ens|透镜)", text)
+                self.assertLessEqual(set(totals), {str(len(lenses))})
+                files = re.findall(r"(\d+) (?:份 )?`references/\*\.md`", text)
+                self.assertLessEqual(set(files), {str(len(references))})
+                for stated, listed in _group_sizes(text):
+                    self.assertEqual(stated, listed)
+        for stated, entry in re.findall(
+            r"^- \*\*[^*\n]+ \((\d+)\)\*\* (.+)$", SKILL_MD.read_text(encoding="utf-8"), re.MULTILINE
+        ):
+            self.assertEqual(int(stated), len(set(re.findall(r"`([a-z-]+)`", entry)) & lenses), entry)
+
     def _check_lens_descriptions(self, path: Path, labels: dict[str, str]) -> None:
         terms = {
             "code-review": (
                 ("cli output|cli stdout", "task status", "caller|consumer"),
                 ("CLI 输出契约", "任务状态", "调用方|调用者"),
             ),
+            "agent-docs": (("skill", r"AGENTS\.md", "load", "step"), ("Skill", r"AGENTS\.md", "加载", "步")),
             "security": (("access scope", "input"), ("授权范围", "输入")),
             "ripple": (("cross-module|effects", "entry points"), ("跨模块", "入口")),
             "ux-friction": (("undo", "recovery"), ("撤销", "恢复")),
@@ -217,10 +249,15 @@ class SkillStructureTests(unittest.TestCase):
                     self.assertRegex(labels[lens], re.compile(pattern, re.IGNORECASE))
 
     def test_platform_routes_in_skill_and_guides(self) -> None:
+        tables: dict[str, list[tuple[set[str], set[str]]]] = {}
         for path in (SKILL_MD, REPO_ROOT / "docs/lenses.md", REPO_ROOT / "docs/lenses.zh-CN.md"):
             with self.subTest(source=path.name):
-                rows = re.findall(r"^\| ([^|\n]+) \| ([^|\n]+) \| ", path.read_text(encoding="utf-8"), re.MULTILINE)
-                routes = {name: re.findall(r"`([a-z-]+)`", ids) for name, ids in rows}
+                text = path.read_text(encoding="utf-8")
+                rows = re.findall(r"^\| ([^|\n]+) \| ([^|\n]+) \| ([^|\n]+) \|$", text, re.MULTILINE)
+                ids = [(re.findall(r"`([a-z-]+)`", row[1]), re.findall(r"`([a-z-]+)`", row[2])) for row in rows]
+                tables[path.name] = [(set(default), set(added)) for default, added in ids]
+                routes = {row[0]: default for row, (default, _) in zip(rows, ids)}
+                self.assertEqual(tables[path.name], tables["SKILL.md"], "routes must match SKILL.md Step 2")
                 native = "原生应用交互" if ".zh-CN." in path.name else "Native app interaction"
                 self.assertCountEqual(routes.get("Web / H5", []), ["web-ui", "ux-friction"])
                 self.assertCountEqual(routes.get(native, []), ["app-ui", "ux-friction", "ripple"])
@@ -247,6 +284,22 @@ class SkillStructureTests(unittest.TestCase):
         self.assertEqual(entry.get("source"), "./")
         self.assertTrue(entry.get("description"))
         self.assertNotIn("version", entry, "marketplace.json must not duplicate version")
+
+    def test_lens_criteria_leave_the_last_line_to_the_brief(self) -> None:
+        # The runner accepts a clean section only when it ends with `No findings`.
+        for path in sorted((SKILL_DIR / "references").glob("lenses-*.md")):
+            with self.subTest(source=path.name):
+                claims = re.findall(r"(?i)\b(?:conclude|end(?:ing)?|finish) with\b.*", path.read_text(encoding="utf-8"))
+                self.assertEqual(claims, [])
+
+    def test_documented_gates_cover_ci_lint_commands(self) -> None:
+        ci = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        commands = re.findall(r"uvx ruff@\S+ .+", ci)
+        self.assertTrue(commands, "expected Ruff commands in ci.yml")
+        for name in ("AGENTS.md", "CONTRIBUTING.md", "RELEASING.md"):
+            text = (REPO_ROOT / name).read_text(encoding="utf-8")
+            for command in commands:
+                self.assertTrue(command in text, f"{name} omits a check that CI requires: {command}")
 
     def test_python_files_under_line_limit_and_no_private_leakage(self) -> None:
         for base in (SKILL_DIR / "scripts", REPO_ROOT / "scripts"):
@@ -399,6 +452,8 @@ class SkillStructureTests(unittest.TestCase):
             "allow_implicit_invocation: false",
         ):
             self.assertIn(req, openai_yaml)
+        blurb = re.search(r"^  short_description: (.+)$", openai_yaml, re.MULTILINE)
+        self.assertIn(len(blurb[1].strip("\"'")), range(25, 65), "Codex asks for a 25-64 character short_description")
 
         sha_uses_re = re.compile(r"^\s*(?:-\s*)?uses:\s+([^\s#]+)", re.MULTILINE)
         wf_files = sorted(p for p in (REPO_ROOT / ".github" / "workflows").iterdir() if p.suffix in (".yml", ".yaml"))
