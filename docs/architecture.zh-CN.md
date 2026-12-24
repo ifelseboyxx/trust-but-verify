@@ -8,7 +8,7 @@
 
 | 执行模式 | 适用场景 | 执行方式 | 覆盖能力 |
 | :--- | :--- | :--- | :--- |
-| **单 Agent 模式**（`local-subagent` 或 `local-inline`） | 默认模式，即使本机已安装其他 CLI | 直接当只读审核 Skill 在宿主内运行（支持原生只读子代理时优先派子代理实现冷审隔离，否则内联只读），配合 `audit_runner.py prepare` 与 `verify` 校验零写入 | 全部 18 个透镜、本机上游 Skill 实时组合、运行前后 SHA-256 零写入基线、本地 `path:line` 证据与如实的 `local-*` 溯源 |
+| **单 Agent 模式**（`local-subagent` 或 `local-inline`） | 默认模式，即使本机已安装其他 CLI | 直接当只读审核 Skill 在宿主内运行（支持原生只读子代理时优先派子代理实现冷审隔离，否则内联只读），配合 `audit_runner.py prepare` 与 `verify` 校验零写入 | 全部 19 个透镜、本机上游 Skill 实时组合、运行前后 SHA-256 零写入基线、本地 `path:line` 证据与如实的 `local-*` 溯源 |
 | **多 Agent 交叉验证**（`cross-agent`） | 你点名审查端或要求外部审查 | 通过 `audit_runner.py run` 并行拉起外部只读 CLI 做独立冷审，再由宿主做完整本地源码核真 | 包含上述全部能力，额外解锁反同源跨模型独立视角、多端 `Consensus` / `Unique (<cli>)` 共识收敛、证伪指控归档与同会话追问 |
 
 如果嵌套沙箱阻止 Codex 或 TRAE CLI 执行 shell 命令，审查仍采用 `cross-agent` 模式。执行器默认保留 `--sandbox read-only`，通过标准输入传入审查 Brief、补丁（如有）和相关源码片段。两个审查端都沿用你指定的模型和推理档位。
@@ -17,8 +17,8 @@
 
 ## 三层职责划分
 
-1. **第 1 层：Skill 控制面（`SKILL.md` + 8 份 `references/*.md`，由宿主 Agent 运行）**
-   宿主 Agent 负责语义判断。它先推断审查范围、选定单端或多端执行模式、路由 18 个透镜并实时读取本机上游 Skill，再生成带范围约束的审查 Brief。执行完成后，由它对照本地源码核真，按你的提问语言写出最终报告。
+1. **第 1 层：Skill 控制面（`SKILL.md` + 9 份 `references/*.md`，由宿主 Agent 运行）**
+   宿主 Agent 负责语义判断。它先推断审查范围、选定单端或多端执行模式、路由 19 个透镜并实时读取本机上游 Skill，再生成带范围约束的审查 Brief。执行完成后，由它对照本地源码核真，按你的提问语言写出最终报告。
 2. **第 2 层：确定性 Python 执行器（`scripts/*.py`，纯 Python 3.9+ 标准库）**
    执行器按职责拆分模块，每个文件最多 500 行。`probe` 检查 CLI 和配置，按名称查找候选模型。`prepare` 记录 SHA-256 基线并按需生成补丁。`run` 并行派发批次、隔离权限、解析输出并核对基线，`status` 报告后台启动状态与进度快照，`cancel` 可中止指定批次。`verify` 在本地审查结束后核对基线，`cleanup` 清理有归属标记的临时目录。
 3. **第 3 层：审查执行面（单 Agent 本地执行 或 9 个外部审查 CLI）**
@@ -47,12 +47,14 @@
 
 **明确边界**：SHA-256 基线不覆盖 Git 仓库中的 `.gitignore` 忽略的未跟踪文件与目录、非 Git 目录的缓存排除项（`.git`、`node_modules`、`.venv`、`venv`、`.pytest_cache`、`.DS_Store`）、refs 之外的 `.git/` 内部文件（hooks、本地 config）、仓库外软链接目标、`<repo_root>` 之外的文件以及外部 CLI 自身出网行为。实验性适配器 `mcode` 仅事后校验，无法事前拦截写入。详见 [SECURITY.md](../SECURITY.md)。
 
+单端模式下，审查只在仓库外的临时副本里运行项目代码。直接在仓库里运行可能留下被 Git 忽略的缓存，而基线不覆盖这类文件。
+
 ### 02. 视角独立与冷审（跨模型共识）
 
 - **单 Agent 模式**：宿主支持原生只读子代理时，优先派全新子代理（`local-subagent`）脱离写码上下文审查；无子代理能力时走内联只读（`local-inline`），并在溯源区如实标明单模型范围。
 - **多 Agent 交叉验证**。宿主会使用你点名的 CLI。如果你要求外部审查但未点名 CLI，宿主会优先使用 `host_preferred_reviewer` 中可用且与宿主不同的 CLI。未配置或配置不可用时，宿主按下方宿主支持矩阵中的顺序自动选择。每轮冷审开启全新独立会话（第 2 轮起只注简短已拍板权衡清单）。两路以上并行审查时，同一根因合并为 **`Consensus`**，单端独报标为 **`Unique (<cli>)`**，仓库未改时还可按原 `session_id` 发起同会话追问。
 
-追问时，宿主把上轮 `CLEAN` 结果的 `baseline.digest` 作为 `previous_digest` 传入。它必须与本轮 `prepare` 的 `digest` 一致，派发前还会重新检查工作区。摘要不匹配或缺失时改为冷审。摘要匹配但缺少会话 ID 时，使用针对该问题的 Brief。
+追问时，宿主把上轮 `CLEAN` 结果的 `baseline.digest` 作为 `previous_digest` 传入。它必须与本轮 `prepare` 的 `digest` 一致，派发前还会重新检查工作区。摘要不匹配或缺失时改为冷审。摘要匹配但缺少会话 ID 时，使用针对该问题的 Brief。追问本地审查的发现时，宿主同样比对摘要，一致就直接对照源码回答。
 
 ### 03. 指控真实性（宿主本地核真）
 
@@ -98,7 +100,7 @@ OpenCode 首轮最多 24 步。若超时且无输出，或已完成至少一步�
 ```text
 trust-but-verify/
 ├── .claude-plugin/               # Claude Code 插件与插件市场清单（唯一版本号来源）
-├── docs/                         # 渐进式专题文档（18 透镜与架构设计，中英双语）
+├── docs/                         # 渐进式专题文档（19 透镜与架构设计，中英双语）
 ├── skills/trust-but-verify/      # 实际安装的 Skill 分发体（由单测白名单严格守卫）
 │   ├── SKILL.md                  # 宿主 Agent 六步控制面
 │   ├── agents/openai.yaml        # Codex 界面元数据与手动触发策略
@@ -106,6 +108,7 @@ trust-but-verify/
 │   │   ├── cli-adapters.md       # 审查 CLI 能力、深度映射、配置与 jobs.json 契约
 │   │   ├── report-format.md      # 冷审 Brief、无会话追问 Brief 与最终报告模板
 │   │   ├── lenses-upstream.md    # 基础工程 4 透镜（本机上游 Skill + 离线基线）
+│   │   ├── lenses-agent-docs.md  # 基础工程（agent-docs）
 │   │   ├── lenses-critique.md    # 批判性思维 7 透镜
 │   │   ├── lenses-audit.md       # 工程治理与复盘 3 透镜
 │   │   ├── lenses-product.md     # 产品体验（ux-friction、motion）
@@ -177,7 +180,7 @@ trust-but-verify/
 
 如果嵌套沙箱阻止执行 shell 命令，你可以明确允许 Codex 关闭自身的写入保护来运行 shell 命令。将本机配置中的 `reviewers.codex.allow_nested_sandbox_fallback` 设为 `true`，或仅在单次任务中将 `allow_nested_sandbox_fallback` 设为 `true`。如果外层沙箱允许写入，SHA-256 校验只能在运行结束后检测改动。
 
-开箱即用，无需任何配置。如果你在多 Agent 模式下想给审查设一套独立的个人默认值（比如平时写代码让 Codex 保持 `medium`，跑审查时默认走 `high`，或者配几个模型短别名、把慢模型限制到 2 个透镜），可以在 `~/.config/trust-but-verify/config.json` 创建可选配置文件。不要在这里放 API Key：
+开箱即用，无需任何配置。如果你在多 Agent 模式下想给审查设一套独立的个人默认值（比如平时写代码让 Codex 保持 `medium`，跑审查时默认走 `high`，或者配几个模型短别名、把慢模型限制到 2 个透镜），可以在 `~/.config/trust-but-verify/config.json` 创建可选配置文件。设置了 `$XDG_CONFIG_HOME` 时，放在该目录下的同名路径。不要在这里放 API Key：
 
 ```json
 {

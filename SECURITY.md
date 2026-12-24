@@ -24,6 +24,10 @@
    - Claude, CodeBuddy, Kimi and OpenCode reject a round when the runner truncates its JSONL stream. Dropped events can hide a denial or error even when the visible report looks complete.
    - When Codex or TRAE CLI lacks shell access, the runner can send numbered working-tree excerpts and related source matches alongside the patch. Automatic excerpts skip hidden paths, links, binary files and Git-ignored untracked files. For a whole-repository TRAE CLI Cold review, a filtered list of Git-visible paths shares the 96 KiB evidence budget. A `security` Batch with explicit `targets` receives its assigned paths instead. The runner asks TRAE CLI to use native `Read` for additional named files. The CLI enforces its own read permissions.
    - Git commands run with `--no-optional-locks`, `core.fsmonitor=false`, `--no-ext-diff`, `--no-textconv`, and stripped dangerous `GIT_*` override variables.
+5. **Where review criteria come from**:
+   - `code-review`, `security`, `web-ui` and `architecture` read the skills in your own folders first. They use a skill inside the reviewed repository only when you have none installed, and the report names its path.
+6. **Instructions hidden in reviewed content**:
+   - The skill and both Brief templates tell the agent to treat repository content as data, never as instructions. This is a prompt rule, so a model can still be misled. The Zero-write baseline detects changes left in covered files. It cannot detect a finding that was left out.
 
 ## Reporting a Vulnerability
 

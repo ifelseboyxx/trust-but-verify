@@ -20,4 +20,4 @@ For a [Core Web Vitals](https://web.dev/articles/vitals) pass claim, check the 7
 
 Inspect caching, bundles and third-party work only where they affect the path. Compare before and after under equivalent conditions. Separate observed regressions from suspected causes. A new lab run cannot confirm a change in field data.
 
-**Exit criterion**. Give the scope, evidence type, value with units where applicable, source locator and verdict for each requested check. For an unsupported verdict, mark the check `Uncovered` and name the decisive measurement. For source-only requests, finish with the traced path, risk or clearance, and a verification method. Keep hypotheses out of confirmed defect totals.
+**Exit criterion**. Give the scope, evidence type, value with units where applicable, source locator and verdict for each requested check. For an unsupported verdict, mark the check `Uncovered` and name the decisive measurement. For source-only requests, give the traced path, risk or clearance, and a verification method. Keep hypotheses out of confirmed defect totals.

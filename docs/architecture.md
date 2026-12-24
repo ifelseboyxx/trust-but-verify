@@ -8,7 +8,7 @@ Prompt-only review skills ask an LLM to remember safety flags, parse raw CLI log
 
 | Execution mode | When it runs | How it executes | What it covers |
 | :--- | :--- | :--- | :--- |
-| **Local Mode** (`local-subagent` or `local-inline`) | Default, even with other CLIs installed | Runs directly as a read-only review skill inside your Host agent (prefers a fresh read-only native subagent for Cold-review separation, otherwise inline read-only), gated by `audit_runner.py prepare` and `verify` | All 18 Lenses, live upstream skill composition, pre/post SHA-256 Zero-write baseline, local `path:line` evidence, and honest `local-*` Provenance |
+| **Local Mode** (`local-subagent` or `local-inline`) | Default, even with other CLIs installed | Runs directly as a read-only review skill inside your Host agent (prefers a fresh read-only native subagent for Cold-review separation, otherwise inline read-only), gated by `audit_runner.py prepare` and `verify` | All 19 Lenses, live upstream skill composition, pre/post SHA-256 Zero-write baseline, local `path:line` evidence, and honest `local-*` Provenance |
 | **Multi-Agent Verify** (`cross-agent`) | You name a Reviewer or request external review | Dispatches external Reviewer CLIs in parallel read-only Cold review via `audit_runner.py run`, then runs full Host-grounding locally | Everything above plus cross-model anti-same-source independence, multi-CLI `Consensus` / `Unique (<cli>)` convergence, `Refuted claims` archival, and same-session `Follow-up` |
 
 If a nested sandbox blocks shell commands for Codex or TRAE CLI, the review stays in `cross-agent` mode. By default, the runner keeps `--sandbox read-only` and sends the Brief, any patch and relevant source excerpts through stdin. Both Reviewers keep the requested model and reasoning effort.
@@ -17,8 +17,8 @@ Codex can only assess supplied evidence in this mode. TRAE CLI can also use nati
 
 ## Three-Layer Split
 
-1. **Layer 1: Skill Control Plane (`SKILL.md` + 8 `references/*.md`, run by the Host agent)**
-   The Host agent owns semantic judgment. It infers review scope, picks Local vs Multi-Agent mode, routes across 18 Lenses, reads locally installed upstream skills live, and writes scoped Briefs. After execution, it verifies claims against local source and writes the final report in your **Output language**.
+1. **Layer 1: Skill Control Plane (`SKILL.md` + 9 `references/*.md`, run by the Host agent)**
+   The Host agent owns semantic judgment. It infers review scope, picks Local vs Multi-Agent mode, routes across 19 Lenses, reads locally installed upstream skills live, and writes scoped Briefs. After execution, it verifies claims against local source and writes the final report in your **Output language**.
 2. **Layer 2: Deterministic Python Runner (`scripts/*.py`, pure Python 3.9+ stdlib)**
    Each runner module stays within 500 lines. `probe` checks CLI capabilities and resolves names to candidate models. `prepare` captures a SHA-256 baseline and optionally generates a patch. `run` dispatches isolated Batches in parallel, parses bounded output and verifies the baseline. `status` reports live startup confirmation and progress snapshots. `cancel` stops a selected Batch. `verify` checks the baseline after local reviews. `cleanup` removes owner-marked temporary directories.
 3. **Layer 3: Review Execution Plane (Local Mode or 9 External Reviewer CLIs)**
@@ -47,12 +47,14 @@ Any post-run hash change or baseline capture failure halts immediately with exit
 
 **Explicit boundary**: The SHA-256 baseline excludes `.gitignore`d untracked files and directories in Git repos, non-Git cache exclusions (`.git`, `node_modules`, `.venv`, `venv`, `.pytest_cache`, and `.DS_Store`), `.git/` internals outside refs (hooks, local config), external symlink targets, files outside `<repo_root>`, and outbound network calls made by a Reviewer CLI. Experimental `mcode` checks writes post-run only and cannot block writes upfront. See [SECURITY.md](../SECURITY.md).
 
+In Local Mode, the review runs project code only in a temporary copy outside the repository. An in-place run can leave ignored caches that the baseline does not cover.
+
 ### 02. Perspective Isolation (`Cold review` & Consensus)
 
 - **In Local Mode**: When your Host supports isolated read-only subagents (`local-subagent`), reviews run in a fresh context separated from the editing chat; when running `local-inline`, Provenance states single-model inline scope honestly.
 - **In Multi-Agent Verify**, the Host uses the CLIs you name. If you request external review without naming a CLI, it first checks `host_preferred_reviewer` for an installed CLI other than itself. If none is configured or available, it follows the priorities in the host table below. Each Cold review starts a fresh **Cold review** session (round 2+ injects only concise `Prior Decisions / Wontfix`). With two or more Reviewers, duplicate root causes merge into **`Consensus`** while single-CLI findings stay **`Unique (<cli>)`**, with optional same-session **`Follow-up`** on an unchanged repo.
 
-For a Follow-up, the Host passes the previous clean `baseline.digest` as `previous_digest`. It must match the new `prepare` result’s `digest`. The runner checks the workspace again before dispatch. A missing or different digest calls for a fresh Cold review. With matching digests but no session ID, use a targeted Brief.
+For a Follow-up, the Host passes the previous clean `baseline.digest` as `previous_digest`. It must match the new `prepare` result’s `digest`. The runner checks the workspace again before dispatch. A missing or different digest calls for a fresh Cold review. With matching digests but no session ID, use a targeted Brief. For a question about a local finding, the Host compares the same digests and answers from source.
 
 ### 03. Claim Accuracy (`Host-grounding`)
 
@@ -106,6 +108,7 @@ trust-but-verify/
 │   │   ├── cli-adapters.md       # Reviewer capabilities, depth mapping, config, jobs.json schema
 │   │   ├── report-format.md      # Cold review Brief, Follow-up Brief, Final Report schema
 │   │   ├── lenses-upstream.md    # Core Engineering (4 lenses: live local skills + offline baselines)
+│   │   ├── lenses-agent-docs.md  # Core Engineering (agent-docs)
 │   │   ├── lenses-critique.md    # Critical Thinking (7 lenses)
 │   │   ├── lenses-audit.md       # Engineering Governance & Retro (3 lenses)
 │   │   ├── lenses-product.md     # Product Experience (ux-friction, motion)
@@ -177,7 +180,7 @@ The default is 900 seconds per Batch, 1500 for a whole-repository TRAE CLI Cold 
 
 If a nested sandbox blocks shell commands, you can explicitly allow Codex to run shell commands without its own write protection. Set `reviewers.codex.allow_nested_sandbox_fallback` to `true` in your config or `allow_nested_sandbox_fallback` to `true` for one Batch. If the outer sandbox permits writes, the SHA-256 check can detect changes only after the run.
 
-Everything works with zero configuration. To customize personal Multi-Agent review defaults (such as keeping interactive Codex on `medium` while running reviews on `high`, defining short model aliases, or capping slow router models to 2 Lenses), create `~/.config/trust-but-verify/config.json`. Keep API keys out of this file:
+Everything works with zero configuration. To customize personal Multi-Agent review defaults (such as keeping interactive Codex on `medium` while running reviews on `high`, defining short model aliases, or capping slow router models to 2 Lenses), create `~/.config/trust-but-verify/config.json`, or the same path under `$XDG_CONFIG_HOME` when it is set. Keep API keys out of this file:
 
 ```json
 {
