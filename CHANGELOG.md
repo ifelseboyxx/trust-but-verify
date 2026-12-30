@@ -4,6 +4,20 @@ All notable changes to `trust-but-verify` are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [0.9.0] - 2026-12-30
+
+### Added
+
+- `status` shows what each running Reviewer is doing, its tool calls and the seconds since its last output. The Host includes them in its updates.
+- `run` writes a shared progress file (Agent Progress v1) that `claude-hud`, `codex-hud`, `agy-hud` and other status bars can show. It names the Host session, so a status bar can show only its own reviews. The file stays outside the reviewed repository and contains no report text.
+- `watch` shows the progress of this project's reviews in any terminal and names the Host that started each one.
+
+### Changed
+
+- `agy` and `mcode` run with `stream-json`, so their steps are visible during the review. The final result and its parsing are the same. CLI versions without this format are no longer supported.
+
 ## [0.8.0] - 2026-12-25
 
 ### Added

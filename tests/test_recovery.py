@@ -18,6 +18,7 @@ sys.dont_write_bytecode = True
 SCRIPTS = Path(__file__).resolve().parents[1] / "skills/trust-but-verify/scripts"
 sys.path.insert(0, str(SCRIPTS))
 import audit_runner
+import isolation  # noqa: F401
 
 
 class RecoveryTests(unittest.TestCase):

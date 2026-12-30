@@ -20,6 +20,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 import adapters
 import audit_runner
 import grok_adapter
+import isolation  # noqa: F401
 import parsers
 import process_exec as pexec
 import registry

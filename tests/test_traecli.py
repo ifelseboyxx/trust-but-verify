@@ -21,6 +21,7 @@ import adapters
 import audit_runner
 import dispatch
 import exec_adapter
+import isolation  # noqa: F401
 import parsers
 import process_exec as pexec
 import registry

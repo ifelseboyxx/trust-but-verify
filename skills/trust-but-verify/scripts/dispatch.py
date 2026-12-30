@@ -14,7 +14,9 @@ from functools import partial
 from pathlib import Path
 from typing import Any, Callable
 
+import activity
 import adapters
+import agent_progress
 import models
 import process_exec as pexec
 import progress
@@ -80,6 +82,7 @@ def _worker(req, cfg, defaults, catalog, fd, tracker):
     started = time.monotonic()
     token = pexec.cancel_fd.set(fd)
     observer = progress.observer.set(partial(tracker.update, req.job_id))
+    sink = progress.output_sink.set(activity.Reader(cli, partial(tracker.output, req.job_id)).feed)
     try:
         pexec.check_cancelled()
         return adapters.run_adapter(req, cfg, local_defaults=defaults.get(cli), catalog=catalog)
@@ -99,6 +102,7 @@ def _worker(req, cfg, defaults, catalog, fd, tracker):
         )
     finally:
         progress.observer.reset(observer)
+        progress.output_sink.reset(sink)
         pexec.cancel_fd.reset(token)
 
 
@@ -237,10 +241,13 @@ def execute(requests, cfg, defaults, only, digest, out_path: Path | None, log: C
     ordered = _load(work, digest, requests, targets)
     selected = [r for r in requests if not targets or r.job_id in targets]
     fingerprints = {r.job_id: _fingerprint(r) for r in selected}
-    tracker = progress.Progress(work, selected, log)
     prior = {name: ordered.pop(name) for name in targets}
+    reruns = {name: len(row.get("attempts", [])) + 1 for name, row in prior.items()}
     started = time.monotonic()
     with contextlib.ExitStack() as stack:
+        clis = {r.job_id: registry.canonical_cli(r.cli, cfg) for r in selected}
+        board = agent_progress.Board(selected, clis, reruns, log)
+        tracker = stack.enter_context(progress.Progress(work, selected, log, board))
         channels = {r.job_id: stack.enter_context(_listening(r)) for r in selected}
         catalog = _catalog(selected, cfg, defaults)
         pool = stack.enter_context(concurrent.futures.ThreadPoolExecutor(max_workers=min(len(selected), MAX_WORKERS)))

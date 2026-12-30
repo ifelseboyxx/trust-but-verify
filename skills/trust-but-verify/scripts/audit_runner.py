@@ -6,6 +6,7 @@ Subcommands:
   prepare --repo <path> [--diff HEAD|BRANCH|<range>] [--paths p1,p2] [--keep-build] [--work-dir <dir>]
   run     --repo <path> --jobs <jobs.json> --work-dir <dir> [--keep-workdir] [--out <json>] [--only <id>[,<id>...]]
   status  --work-dir <dir> [--wait <seconds>] [--since <revision>]
+  watch
   cancel  --work-dir <dir> --only <id>
   verify  --repo <path> --work-dir <dir> [--keep-workdir]
   cleanup --work-dir <dir>
@@ -34,6 +35,7 @@ import grok_adapter
 import models
 import process_exec as pexec
 import progress
+import progress_view
 import registry
 import session_store
 import user_config
@@ -449,6 +451,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_status.add_argument("--work-dir", required=True)
     p_status.add_argument("--wait", type=int, default=0, help="Wait up to 60 seconds for startup or a change")
     p_status.add_argument("--since", default="", help="Revision from the previous status response")
+    sub.add_parser("watch", help="Show live progress of the reviews in this project, refreshed every second")
     p_cancel = sub.add_parser("cancel", help="Request cancellation of one active Batch")
     p_cancel.add_argument("--work-dir", required=True)
     p_cancel.add_argument("--only", required=True, help="Batch ID")
@@ -471,6 +474,7 @@ def main(argv: list[str] | None = None) -> int:
         "prepare": cmd_prepare,
         "run": cmd_run,
         "status": cmd_status,
+        "watch": lambda _args: progress_view.watch(),
         "cancel": cmd_cancel,
         "verify": cmd_verify,
         "cleanup": cmd_cleanup,

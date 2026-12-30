@@ -20,7 +20,7 @@ Codex can only assess supplied evidence in this mode. TRAE CLI can also use nati
 1. **Layer 1: Skill Control Plane (`SKILL.md` + 9 `references/*.md`, run by the Host agent)**
    The Host agent owns semantic judgment. It infers review scope, picks Local vs Multi-Agent mode, routes across 19 Lenses, reads locally installed upstream skills live, and writes scoped Briefs. After execution, it verifies claims against local source and writes the final report in your **Output language**.
 2. **Layer 2: Deterministic Python Runner (`scripts/*.py`, pure Python 3.9+ stdlib)**
-   Each runner module stays within 500 lines. `probe` checks CLI capabilities and resolves names to candidate models. `prepare` captures a SHA-256 baseline and optionally generates a patch. `run` dispatches isolated Batches in parallel, parses bounded output and verifies the baseline. `status` reports live startup confirmation and progress snapshots. `cancel` stops a selected Batch. `verify` checks the baseline after local reviews. `cleanup` removes owner-marked temporary directories.
+   Each runner module stays within 500 lines. `probe` checks CLI capabilities and resolves names to candidate models. `prepare` captures a SHA-256 baseline and optionally generates a patch. `run` dispatches isolated Batches in parallel, parses bounded output and verifies the baseline. `status` reports live startup confirmation and progress snapshots. `watch` draws them in a terminal. `cancel` stops a selected Batch. `verify` checks the baseline after local reviews. `cleanup` removes owner-marked temporary directories.
 3. **Layer 3: Review Execution Plane (Local Mode or 9 External Reviewer CLIs)**
    When a nested sandbox blocks shell commands for Codex or TRAE CLI, the runner generates up to 96 KiB of evidence including the file list, if present. It numbers excerpts from patch hunks and `targets` and uses symbol matches to find possible definitions, callers and tests. The Host checks matches and adds relevant Git or PR evidence.
 
@@ -89,7 +89,49 @@ The wrap-up uses existing evidence and never retries `bash`.
 
 When the model declares a lower variant, salvage steps `--variant` down on `xhigh` or `max` runs and strictly below the round-1 tier after a reasoning-exhausted cutoff (selecting a declared `low`, `none`, or `medium` variant if round-1 omitted `--variant`) to cut wrap-up reasoning overhead. Models without a matching lower variant keep the round-1 setting. A timeout with usable text retains `timeout_partial`. Grok reports empty or truncated timeout output separately from invalid JSON.
 
-For background reviews, the Host checks CLI launches with `status --work-dir <dir> --wait 10` and reports each model, effort and Lens assignment. It waits for changes with `status --work-dir <dir> --since <revision> --wait 60`. Actionable failures such as quota exhaustion take priority while other Batches continue. Progress snapshots omit report bodies. Use final results after baseline verification.
+For background reviews, the Host checks CLI launches with `status --work-dir <dir> --wait 10` and reports each model, effort and Lens assignment. It waits for changes with `status --work-dir <dir> --since <revision> --wait 60`. Actionable failures such as quota exhaustion take priority while other Batches continue. Each active Batch also shows what its CLI is doing, its tool calls and the seconds since its last output. Grok prints only when it finishes, so it has no steps to show. Progress snapshots omit report bodies. Use final results after baseline verification.
+
+You can follow the same progress yourself:
+
+- **Status bar**: `claude-hud`, `codex-hud`, `agy-hud` or any other reader of the shared progress file shows the running reviews that its own session started.
+- **Any terminal**: open the project directory and run `python3 <skill_dir>/scripts/audit_runner.py watch`. It lists every review in the project and names the Host that started each one.
+
+### Shared progress file (Agent Progress v1)
+
+Each `run` writes one JSON file to `$AGENT_PROGRESS_DIR`, or `${XDG_STATE_HOME:-~/.local/state}/agent-progress/` when unset. Readers and writers share only this format, so neither needs the other installed.
+
+```json
+{
+  "version": 1,
+  "source": "trust-but-verify",
+  "pid": 4242,
+  "caller": "codex",
+  "session_id": "01a2c62a-4d6c-7470-a827-f7cd27ed97ee",
+  "cwd": "/abs/project",
+  "started_at": 1798603615.8,
+  "closed_at": null,
+  "jobs": [
+    {
+      "id": "gemini-core",
+      "agent": "agy",
+      "name": "Gemini",
+      "title": "Core review",
+      "state": "running",
+      "started_at": 1798603615.8,
+      "last_at": 1798603640.1,
+      "ended_at": null,
+      "action": { "kind": "read", "target": "auth.py" },
+      "steps": 17,
+      "reason": ""
+    }
+  ]
+}
+```
+
+- `caller` is the Host CLI and `session_id` is its session. A status bar uses them to hide reviews started elsewhere. Both are empty when unknown, which every status bar then shows. This is the case for MiniMax Code, which sets no variable that names it, and for a Host started from another Host's shell, where the variables of both are present. `session_id` is set only for Claude Code, Codex and Antigravity CLI.
+- `state` is `queued`, `running`, `success`, `failed`, `timeout`, `timeout_partial` or `cancelled`. An `incomplete` report appears as `failed` with the missing Lenses in `reason`. A rerun adds its number to `title`.
+- `action.kind` is `read`, `search`, `edit`, `run`, `tool`, `think` or `reply`. Targets and reasons are redacted, shortened and stripped of terminal control characters.
+- Files are private to your user, replaced atomically and removed by a later run after 24 hours. The runner writes none when the folder lies inside the reviewed repository. A write failure turns the file off and leaves the review running.
 
 Use `cancel --work-dir <dir> --only <id>` to stop one Batch. Append `--only <id>` or `--only <id1>,<id2>` to the original `run` command to rerun selected Batches in parallel. Keep the retained workspace, full Batch list and output path. Only `timeout_sec` may change. The runner rechecks the baseline, preserves the other Batches and records earlier attempts. With `--out`, each completion atomically updates the file. Wait for `baseline.clean` to be true before using it.
 
@@ -115,7 +157,7 @@ trust-but-verify/
 │   │   ├── lenses-app-ui.md      # Product Experience (app-ui)
 │   │   └── lenses-web-performance.md # Product Experience (web-performance)
 │   └── scripts/                  # Pure Python 3.9+ stdlib runner (each module <= 500 lines)
-│       ├── audit_runner.py       # CLI entrypoint: probe / prepare / run / status / cancel / verify / cleanup
+│       ├── audit_runner.py       # CLI entrypoint: probe / prepare / run / status / watch / cancel / verify / cleanup
 │       ├── safe_io.py            # dir_fd-anchored atomic file I/O and repo-boundary path guards
 │       ├── session_store.py      # Repo-outside workdirs, strict baseline binding & race-free cleanup
 │       ├── baseline_gate.py      # SHA-256 Git/non-Git workspace snapshots (tracked, untracked, empty dirs)
@@ -128,6 +170,10 @@ trust-but-verify/
 │       ├── report_sections.py    # Lens section structure and evidence gaps
 │       ├── adapters.py           # Job parser, unified DISPATCH + Claude and CodeBuddy adapters
 │       ├── progress.py           # Background startup confirmation and progress snapshots
+│       ├── activity.py           # Current tool and target from each CLI's live output
+│       ├── agent_progress.py     # Shared progress file for status bars
+│       ├── progress_view.py      # `watch` terminal view
+│       ├── redaction.py          # Secret redaction and terminal-safe text
 │       ├── dispatch.py           # Parallel dispatch, cancellation, reruns and coverage
 │       ├── evidence.py           # Bounded numbered source excerpts
 │       ├── exec_adapter.py       # Codex and TRAE CLI sandboxes and final messages

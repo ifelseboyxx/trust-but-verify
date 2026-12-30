@@ -19,6 +19,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 import adapters
 import dispatch
+import isolation  # noqa: F401
 
 
 def _write_exec(path: Path, body: str) -> Path:

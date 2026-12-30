@@ -18,6 +18,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 import adapters
 import audit_runner
 import dispatch
+import isolation  # noqa: F401
 import registry
 
 
