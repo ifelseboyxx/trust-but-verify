@@ -14,6 +14,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 import adapters
 import dispatch
+import isolation  # noqa: F401
 import parsers
 import progress
 import stream_filters

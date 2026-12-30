@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import re
 import selectors
 import shutil
 import signal
@@ -19,15 +18,25 @@ from typing import Any, Callable
 import parsers
 import progress
 import session_store
+import stream_filters
 import workspace
+from redaction import redact_secrets, sanitize_log_text  # noqa: F401
 
+# What each Host sets in the shells it opens. MiniMax Code sets nothing that names it.
+HOST_MARKERS: dict[str, tuple[str, ...]] = {
+    "claude": ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID"),
+    "codex": ("CODEX_THREAD_ID", "CODEX_CI"),
+    "agy": ("ANTIGRAVITY_AGENT", "ANTIGRAVITY_CONVERSATION_ID"),
+    "codebuddy": ("CODEBUDDY_SESSION_ID",),
+    "traecli": ("TRAECLI_THREAD_ID",),
+    "grok": ("GROK_AGENT",),
+    "kimi": ("KIMI_CODE_SESSION_ID",),
+    "opencode": ("OPENCODE_PID",),
+}
 HOST_SESSION_ENV_VARS: tuple[str, ...] = (
-    "ANTIGRAVITY_AGENT",
-    "ANTIGRAVITY_CONVERSATION_ID",
-    "CLAUDECODE",
+    *(var for markers in HOST_MARKERS.values() for var in markers),
     "CLAUDE_CODE_ENTRYPOINT",
-    "CODEX_THREAD_ID",
-    "CODEX_CI",
+    # Not a marker of Codex: TRAE CLI sets it too.
     "CODEX_SANDBOX",
 )
 ALWAYS_STRIP_SECRET_VARS: tuple[str, ...] = (
@@ -62,25 +71,6 @@ MAX_STDERR_BYTES = 16 * 1024
 _STDERR_TRUNC_MARKER = b"\n...[stderr truncated]...\n"
 _STDERR_HEAD_CAP = MAX_STDERR_BYTES // 2
 _STDERR_TAIL_CAP = MAX_STDERR_BYTES - _STDERR_HEAD_CAP - len(_STDERR_TRUNC_MARKER)
-
-CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
-SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"(?i)(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}"),
-    re.compile(r"(?i)((?:api[_-]?key|token|secret|password)\s*[:=]\s*[\"']?)[^\s\"',;]{6,}"),
-    re.compile(r"\b(sk-[A-Za-z0-9_-]{12,}|gh[pou]_[A-Za-z0-9]{12,}|github_pat_[A-Za-z0-9_]{12,}|AKIA[0-9A-Z]{16})\b"),
-)
-
-
-def sanitize_log_text(text: str) -> str:
-    return CONTROL_CHARS_RE.sub(" ", parsers.strip_ansi(text))
-
-
-def redact_secrets(text: str) -> str:
-    cleaned = sanitize_log_text(text)
-    cleaned = SECRET_PATTERNS[0].sub(r"\1[REDACTED]", cleaned)
-    cleaned = SECRET_PATTERNS[1].sub(r"\1[REDACTED]", cleaned)
-    cleaned = SECRET_PATTERNS[2].sub("[REDACTED]", cleaned)
-    return cleaned
 
 
 def append_stderr_anomaly(parsed: dict[str, Any], stderr: str) -> None:
@@ -311,6 +301,8 @@ def _drain_process(
                     with suppress(OSError):
                         stream.close()
                     continue
+                if phase:
+                    progress.output(key.data, chunk)
                 if key.data == "stdout":
                     on_stdout(chunk)
                 else:
@@ -335,8 +327,12 @@ def run_capture(
     phase: str = "",
     max_stdout_bytes: int = MAX_CAPTURE_BYTES,
     truncated_out: list[bool] | None = None,
+    keep_line: Callable[[str], str | None] | None = None,
 ) -> tuple[int, str, str, bool]:
-    """Run CLI with bounded stdout/stderr buffers and strict wall-clock timeout."""
+    """Run CLI with bounded stdout/stderr buffers and strict wall-clock timeout.
+
+    `keep_line` filters each line before the byte limit, so a long stream cannot push out its final result.
+    """
     stdin_bytes = stdin_text.encode("utf-8", errors="replace") if stdin_text is not None else None
     proc, sel = _spawn_with_selector(cmd, cwd=cwd, env=env, stdin_pipe=stdin_bytes is not None)
     if stdin_bytes is not None and proc.stdin is not None:
@@ -349,13 +345,26 @@ def run_capture(
     stderr_state: list[Any] = [bytearray(), bytearray(), False]
     stdout_truncated = False
 
-    def _on_stdout(chunk: bytes) -> None:
+    lines = stream_filters.Lines(MAX_STREAM_LINE_BYTES)
+
+    def _store(chunk: bytes) -> None:
         nonlocal stdout_truncated
         space = max_stdout_bytes - len(stdout_buf)
         if space > 0:
             stdout_buf.extend(chunk[:space])
         if len(chunk) > space:
             stdout_truncated = True
+
+    def _on_stdout(chunk: bytes) -> None:
+        if keep_line is None:
+            return _store(chunk)
+        for line in lines.feed(chunk):
+            _keep(line)
+
+    def _keep(line: bytes) -> None:
+        kept = keep_line(line.decode("utf-8", errors="replace"))
+        if kept is not None:
+            _store((kept + "\n").encode("utf-8", errors="replace"))
 
     timed_out = _drain_process(
         proc,
@@ -366,6 +375,7 @@ def run_capture(
         grace_sec=grace_sec,
         on_stdout=_on_stdout,
         stderr_state=stderr_state,
+        on_eof=lambda: [_keep(line) for line in lines.rest()],
     )
     if stdout_truncated and truncated_out is not None:
         truncated_out.append(True)
@@ -386,15 +396,14 @@ def run_stream_jsonl(
     root_dir: Path | None = None,
 ) -> tuple[int, str, bool]:
     """Run CLI with non-blocking stdout/stderr, bounded buffers, and strict wall-clock timeout."""
-    stdout_buf = bytearray()
+    lines = stream_filters.Lines(MAX_STREAM_LINE_BYTES)
     stderr_state: list[Any] = [bytearray(), bytearray(), False]
     written_bytes = 0
     was_truncated = False
-    dropping_overlong = False
 
     def _emit_line(raw_bytes: bytes, writer: Any) -> None:
         nonlocal written_bytes, was_truncated
-        if written_bytes >= MAX_STREAM_TOTAL_BYTES or len(raw_bytes) > MAX_STREAM_LINE_BYTES:
+        if written_bytes >= MAX_STREAM_TOTAL_BYTES:
             was_truncated = True
             return
         stripped = transform(raw_bytes.decode("utf-8", errors="replace"))
@@ -411,30 +420,12 @@ def run_stream_jsonl(
         proc, sel = _spawn_with_selector(cmd, cwd=cwd, env=env, stdin_pipe=False)
 
         def _on_stdout(chunk: bytes) -> None:
-            nonlocal was_truncated, dropping_overlong
-            stdout_buf.extend(chunk)
-            while True:
-                nl = stdout_buf.find(b"\n")
-                if dropping_overlong:
-                    if nl == -1:
-                        stdout_buf.clear()
-                        break
-                    del stdout_buf[: nl + 1]
-                    dropping_overlong = False
-                    continue
-                if nl == -1:
-                    if len(stdout_buf) > MAX_STREAM_LINE_BYTES:
-                        stdout_buf.clear()
-                        was_truncated = True
-                        dropping_overlong = True
-                    break
-                line_bytes = bytes(stdout_buf[:nl])
-                del stdout_buf[: nl + 1]
-                _emit_line(line_bytes, writer)
+            for line in lines.feed(chunk):
+                _emit_line(line, writer)
 
         def _on_eof() -> None:
-            if stdout_buf and not dropping_overlong:
-                _emit_line(bytes(stdout_buf), writer)
+            for line in lines.rest():
+                _emit_line(line, writer)
 
         timed_out = _drain_process(
             proc,
@@ -447,7 +438,7 @@ def run_stream_jsonl(
             stderr_state=stderr_state,
             on_eof=_on_eof,
         )
-    if was_truncated and truncated_out is not None:
+    if (was_truncated or lines.truncated) and truncated_out is not None:
         truncated_out.append(True)
     rc = 124 if timed_out else (proc.returncode if proc.returncode is not None else 1)
     return rc, _decode_stderr(stderr_state), timed_out

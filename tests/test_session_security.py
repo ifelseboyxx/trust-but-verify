@@ -19,6 +19,7 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import audit_runner
+import isolation  # noqa: F401
 import process_exec as pexec
 import registry
 import session_store

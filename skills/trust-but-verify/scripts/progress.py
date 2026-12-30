@@ -20,6 +20,7 @@ MAX_BYTES = 64 * 1024
 MAX_WAIT_SEC = 60
 POLL_SEC = 0.5
 ACTIVE = {"queued", "running", "retrying", "salvaging"}
+TICK_SEC = 1.0
 observer: ContextVar[Callable[..., None] | None] = ContextVar("review_progress", default=None)
 
 
@@ -29,8 +30,23 @@ def notify(event: str, **fields: Any) -> None:
         callback(event, **fields)
 
 
+output_sink: ContextVar[Callable[[str, bytes], None] | None] = ContextVar("review_output", default=None)
+
+
+def output(stream: str, chunk: bytes) -> None:
+    if sink := output_sink.get():
+        sink(stream, chunk)
+
+
 class Progress:
-    def __init__(self, work: Path, selected, log: Callable[[str], None]):
+    """Status snapshot for the waiting Host, plus the optional shared board. Use as a context manager for live output."""
+
+    def __init__(self, work: Path, selected, log: Callable[[str], None], board=None):
+        self.board = board
+        self.calls: dict[str, set[str]] = {r.job_id: set() for r in selected}
+        self.touched = False
+        self.closed = threading.Event()
+        self.ticker = threading.Thread(target=self._tick, daemon=True)
         self.work = work
         self.log = log
         self.lock = threading.Lock()
@@ -52,6 +68,48 @@ class Progress:
             raise ValueError("progress snapshot too large")
         safe_io.write_safe_bytes(self.work / FILENAME, encoded, root_dir=self.work)
 
+    def __enter__(self):
+        self.ticker.start()
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.closed.set()
+        self.ticker.join()
+        if self.board:
+            self.board.close()
+
+    def _tick(self) -> None:
+        # Output arrives many times a second. One write per second is enough for a person to follow.
+        while not self.closed.wait(TICK_SEC):
+            with self.lock:
+                if self.touched:
+                    self.touched = False
+                    self._save_or_stop()
+                    if self.board:
+                        self.board.flush()
+
+    def output(self, job: str, found) -> None:
+        with self.lock:
+            row = self.rows[job]
+            row["last_output"] = time.monotonic()
+            if found:
+                row["activity"] = {"kind": found.kind, "target": found.target}
+                self.calls[job].update(found.calls)
+                row["tool_calls"] = len(self.calls[job])
+            if self.board:
+                self.board.output(job, found)
+            self.touched = True
+
+    def _save_or_stop(self) -> None:
+        # A monitoring write failure must not terminate a live Reviewer subprocess.
+        if self.disabled:
+            return
+        try:
+            self._save()
+        except (ValueError, OSError) as exc:
+            self.disabled = True
+            self.log(f"progress updates stopped: {exc}. Check the run output")
+
     def update(self, job: str, event: str, result: dict[str, Any] | None = None, **fields: Any) -> None:
         with self.lock:
             row = self.rows[job]
@@ -64,8 +122,11 @@ class Progress:
             else:
                 self.revision = str(time.time_ns())
                 row["status"] = event
+                if self.board:
+                    self.board.update(job, event, result)
                 if result is None:
                     row["started"] = True
+                    row["last_output"] = time.monotonic()
                     self.log(f"{job} {'started' if event == 'running' else event}")
                 else:
                     for key in ("duration_sec", "lens_coverage", "model", "effort", "output_issue"):
@@ -73,13 +134,7 @@ class Progress:
                             row[key] = result[key]
                     if result["status"] == "failed" and result["anomalies"]:
                         row["error"] = result["anomalies"][0][:240]
-            # A monitoring write failure must not terminate a live Reviewer subprocess.
-            if not self.disabled:
-                try:
-                    self._save()
-                except (ValueError, OSError) as exc:
-                    self.disabled = True
-                    self.log(f"progress updates stopped: {exc}. Check the run output")
+            self._save_or_stop()
 
 
 def _read(work: Path) -> dict[str, Any]:
@@ -123,6 +178,10 @@ def _read(work: Path) -> dict[str, Any]:
                 state = "running"
     finally:
         os.close(directory)
+    for row in rows:
+        seen = row.pop("last_output", None)
+        if state == "running" and row["status"] in ACTIVE and type(seen) is float and math.isfinite(seen):
+            row["idle_sec"] = max(0, int(end - seen))
     return {
         "state": state,
         "revision": snapshot["revision"],

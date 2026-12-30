@@ -20,7 +20,7 @@
 1. **第 1 层：Skill 控制面（`SKILL.md` + 9 份 `references/*.md`，由宿主 Agent 运行）**
    宿主 Agent 负责语义判断。它先推断审查范围、选定单端或多端执行模式、路由 19 个透镜并实时读取本机上游 Skill，再生成带范围约束的审查 Brief。执行完成后，由它对照本地源码核真，按你的提问语言写出最终报告。
 2. **第 2 层：确定性 Python 执行器（`scripts/*.py`，纯 Python 3.9+ 标准库）**
-   执行器按职责拆分模块，每个文件最多 500 行。`probe` 检查 CLI 和配置，按名称查找候选模型。`prepare` 记录 SHA-256 基线并按需生成补丁。`run` 并行派发批次、隔离权限、解析输出并核对基线，`status` 报告后台启动状态与进度快照，`cancel` 可中止指定批次。`verify` 在本地审查结束后核对基线，`cleanup` 清理有归属标记的临时目录。
+   执行器按职责拆分模块，每个文件最多 500 行。`probe` 检查 CLI 和配置，按名称查找候选模型。`prepare` 记录 SHA-256 基线并按需生成补丁。`run` 并行派发批次、隔离权限、解析输出并核对基线，`status` 报告后台启动状态与进度快照，`watch` 在终端里显示进度，`cancel` 可中止指定批次。`verify` 在本地审查结束后核对基线，`cleanup` 清理有归属标记的临时目录。
 3. **第 3 层：审查执行面（单 Agent 本地执行 或 9 个外部审查 CLI）**
    嵌套沙箱阻止 Codex 或 TRAE CLI 执行命令时，执行器生成最多 96 KiB 的证据，文件清单也计入上限。执行器按补丁和 `targets` 生成带行号的摘录，并用符号匹配寻找可能的定义、调用方和测试。宿主核对匹配结果并补充必要的 Git 或 PR 证据。
 
@@ -89,7 +89,49 @@ OpenCode 首轮最多 24 步。若超时且无输出，或已完成至少一步�
 
 当模型声明了更低档位时，补写会对 `xhigh` 或 `max` 降档，并在思考耗尽中断后降到严格低于首轮的档位（若首轮未传 `--variant`，则优先选用已声明的 `low`、`none` 或 `medium` 档位）以压缩收尾思考开销。未声明匹配更低档位的模型沿用首轮设置。超时后有可用文本的批次仍标为 `timeout_partial`。Grok 分别报告超时无输出、超时输出截断和 JSON 无效。
 
-后台派发后，宿主通过 `status --work-dir <dir> --wait 10` 核对各审查进程是否已启动，向用户列出模型、推理档位和透镜。随后用 `status --work-dir <dir> --since <revision> --wait 60` 等待变化。额度耗尽等需要用户处理的失败会优先提示，其他批次继续执行。进度快照不含审查正文，最终以基线核验后的结果为准。
+后台派发后，宿主通过 `status --work-dir <dir> --wait 10` 核对各审查进程是否已启动，向用户列出模型、推理档位和透镜。随后用 `status --work-dir <dir> --since <revision> --wait 60` 等待变化。额度耗尽等需要用户处理的失败会优先提示，其他批次继续执行。每个运行中的批次还会显示该 CLI 正在做什么、调用了几次工具、距上次输出多少秒。Grok 结束时才一次性输出，所以没有中间步骤可显示。进度快照不含审查正文，最终以基线核验后的结果为准。
+
+你也可以自己看同一份进度：
+
+- **状态栏**：`claude-hud`、`codex-hud`、`agy-hud` 以及其他能读共享进度文件的工具，会自动显示自己会话发起的审查。
+- **任意终端**：进入项目目录，运行 `python3 <skill_dir>/scripts/audit_runner.py watch`。这里列出整个项目的审查，并标明由哪个宿主发起。
+
+### 共享进度文件（Agent Progress v1）
+
+每次 `run` 会在 `$AGENT_PROGRESS_DIR` 写一个 JSON 文件，未设置时写到 `${XDG_STATE_HOME:-~/.local/state}/agent-progress/`。读写双方只约定这份格式，互不要求安装对方。
+
+```json
+{
+  "version": 1,
+  "source": "trust-but-verify",
+  "pid": 4242,
+  "caller": "codex",
+  "session_id": "01a2c62a-4d6c-7470-a827-f7cd27ed97ee",
+  "cwd": "/abs/project",
+  "started_at": 1798603615.8,
+  "closed_at": null,
+  "jobs": [
+    {
+      "id": "gemini-core",
+      "agent": "agy",
+      "name": "Gemini",
+      "title": "核心审查",
+      "state": "running",
+      "started_at": 1798603615.8,
+      "last_at": 1798603640.1,
+      "ended_at": null,
+      "action": { "kind": "read", "target": "auth.py" },
+      "steps": 17,
+      "reason": ""
+    }
+  ]
+}
+```
+
+- `caller` 是宿主 CLI，`session_id` 是它的会话编号，状态栏靠这两项隐藏别处发起的审查。未知时为空串，这时各家状态栏都会显示。MiniMax Code 没有能认出它的环境变量，从一个宿主的终端里再启动另一个宿主时两家的变量并存，这两种情况都算未知。`session_id` 只为 Claude Code、Codex 和 Antigravity CLI 填写。
+- `state` 取值为 `queued`、`running`、`success`、`failed`、`timeout`、`timeout_partial` 或 `cancelled`。报告为 `incomplete` 时显示为 `failed`，`reason` 写明缺少的透镜。重跑会在 `title` 后标出第几次。
+- `action.kind` 取值为 `read`、`search`、`edit`、`run`、`tool`、`think` 或 `reply`。目标和原因会先脱敏、截短，并去掉终端控制字符。
+- 文件仅当前用户可读，整份原子替换，超过 24 小时由后续运行清理。目录位于被审仓库内时不写。写入失败只会关闭这份文件，审查照常进行。
 
 长任务可用 `cancel --work-dir <dir> --only <id>` 中止一个批次。沿用保留的工作目录、任务清单和输出路径，在原 `run` 命令后加 `--only <id>` 或 `--only <id1>,<id2>` 即可并行重跑选定的批次。任务清单仅允许调整 `timeout_sec`。执行器重新核对基线，在同一份结果中保留其他批次及重跑历史。使用 `--out` 时每完成一个批次就原子更新文件，待 `baseline.clean` 为 true 后再采纳结果。
 
@@ -115,7 +157,7 @@ trust-but-verify/
 │   │   ├── lenses-app-ui.md      # 产品体验（app-ui）
 │   │   └── lenses-web-performance.md # 产品体验（web-performance）
 │   └── scripts/                  # 纯 Python 3.9+ 标准库执行器（每个模块 <= 500 行）
-│       ├── audit_runner.py       # 命令行入口：probe / prepare / run / status / cancel / verify / cleanup
+│       ├── audit_runner.py       # 命令行入口：probe / prepare / run / status / watch / cancel / verify / cleanup
 │       ├── safe_io.py            # dir_fd 锚定原子文件读写与仓外路径边界守卫
 │       ├── session_store.py      # 仓外目录、严格基线绑定与无竞态安全清理
 │       ├── baseline_gate.py      # Git/非 Git 磁盘直算 SHA-256 基线（含空目录与权限位）
@@ -128,6 +170,10 @@ trust-but-verify/
 │       ├── report_sections.py    # Lens 章节结构与证据缺口判定
 │       ├── adapters.py           # 任务解析、统一分派表与 Claude、CodeBuddy 适配器
 │       ├── progress.py           # 后台启动确认与进度快照
+│       ├── activity.py           # 从各 CLI 实时输出读出当前工具和目标
+│       ├── agent_progress.py     # 供状态栏读取的共享进度文件
+│       ├── progress_view.py      # `watch` 终端视图
+│       ├── redaction.py          # 密钥脱敏与终端安全文本
 │       ├── dispatch.py           # 并行调度、取消、重跑和覆盖统计
 │       ├── evidence.py           # 有大小限制的带行号源码摘录
 │       ├── exec_adapter.py       # Codex 和 TRAE CLI 的沙箱与最终答复采集

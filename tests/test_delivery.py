@@ -13,6 +13,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills/trust-but-verify/scripts"))
 import adapters
 import dispatch
+import isolation  # noqa: F401
 import opencode_adapter
 import parsers
 import registry

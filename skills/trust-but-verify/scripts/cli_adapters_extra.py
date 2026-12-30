@@ -61,7 +61,7 @@ def run_agy(
         "--print-timeout",
         f"{timeout_sec}s",
         "--output-format",
-        "json",
+        "stream-json",
     ]
     if resolved_model:
         cmd += ["--model", resolved_model]
@@ -95,6 +95,7 @@ def run_agy(
         stdin_text=None,
         timeout_sec=timeout_sec + 30,
         truncated_out=cap_trunc,
+        keep_line=stream_filters.keep_agy_result,
     )
     parsed = parsers.parse_agy_output(rc, timed_out, stdout)
     if cap_trunc:
@@ -195,7 +196,7 @@ def run_mcode(
         "--append-system-prompt",
         registry.MCODE_APPEND_SYSTEM_PROMPT,
         "--output-format",
-        "json",
+        "stream-json",
         "-o",
         str(out_md),
     ]
@@ -221,6 +222,7 @@ def run_mcode(
         stdin_text=stdin_text,
         timeout_sec=timeout_sec + 30,
         truncated_out=cap_trunc,
+        keep_line=stream_filters.keep_mcode_result,
     )
     out_text, out_trunc = pexec.read_bounded_text(out_md)
     parsed = parsers.parse_mcode_output(rc, timed_out, stdout, out_text)
