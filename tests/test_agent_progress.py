@@ -251,9 +251,9 @@ class ReviewProgressTests(unittest.TestCase):
             ({"CODEX_THREAD_ID": "t1", "CODEX_CI": "1"}, ("codex", "t1")),
             ({"ANTIGRAVITY_AGENT": "1", "ANTIGRAVITY_CONVERSATION_ID": "a1"}, ("agy", "a1")),
             ({"CODEBUDDY_SESSION_ID": "b1"}, ("codebuddy", "")),
-            ({"TRAECLI_THREAD_ID": "r1", "CODEX_SANDBOX": "seatbelt"}, ("traecli", "")),
+            ({"TRAECLI_THREAD_ID": "r1", "CODEX_SANDBOX": "seatbelt"}, ("traecli", "r1")),
             ({"GROK_AGENT": "1"}, ("grok", "")),
-            ({"KIMI_CODE_SESSION_ID": "k1"}, ("kimi", "")),
+            ({"KIMI_CODE_SESSION_ID": "k1"}, ("kimi", "k1")),
             ({"OPENCODE_PID": "7"}, ("opencode", "")),
         ):
             with self.subTest(own=own), mock.patch.dict(os.environ, own):

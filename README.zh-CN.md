@@ -24,7 +24,7 @@
 
 - **按任务选择审查重点**。可直接点名 [19 个透镜](docs/lenses.zh-CN.md)，也可以让宿主根据代码、设计、Agent 指令、产品体验或工程复盘自动选择。
 - **独立审查**。可选 `codex`、`claude`、`opencode`、`agy`、`grok`、`kimi`、`codebuddy`、`traecli`、`mcode`。多端重复发现按根因合并，保留来源。
-- **看得到每个审查方在做什么**：宿主会报告各外部审查方正在读的文件或运行的命令、工具调用次数和最近一次输出。`claude-hud`、`codex-hud`、`agy-hud` 会在状态栏显示同一份进度，没装的可以在任意终端用 [`watch`](docs/architecture.zh-CN.md) 查看。
+- **看得到每个审查方在做什么**：宿主会报告各外部审查方正在读的文件或运行的命令、工具调用次数和最近一次输出。`claude-hud`、`codex-hud`、`agy-hud`、`trae-hud`、`kimi-hud` 会在状态栏显示同一份进度，没装的可以在任意终端用 [`watch`](docs/architecture.zh-CN.md) 查看。
 - **前后快照零写入门禁**：纯 Python 3.9+ 标准库执行器在审查前后比对 Git `HEAD`、`status`、暂存与未暂存 diff、`show-ref` 及未跟踪文件 SHA-256 快照；只要结束时出现差异，立刻以退出码 `3` 硬停。
 - **区分已核实和待核实的问题**。宿主核查所有 `P0`、`P1` 及核心逻辑、安全和架构指控，给出证伪依据，把证据不足的判断标为 `Inconclusive`。只有 `Host-Verified` 缺陷计入统计和获授权的修复范围。
 

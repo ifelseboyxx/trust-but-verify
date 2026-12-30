@@ -176,7 +176,7 @@ Report actionable failures immediately. Give the Reviewer, confirmed cause and c
 
 ### Live view
 
-`run` also writes a shared progress file that status bars such as `claude-hud`, `codex-hud` and `agy-hud` show without setup. Any other user can open a second terminal in the project and run:
+`run` also writes a shared progress file that status bars such as `claude-hud`, `codex-hud`, `agy-hud`, `trae-hud` and `kimi-hud` show without setup. Any other user can open a second terminal in the project and run:
 
 ```bash
 python3 <skill_dir>/scripts/audit_runner.py watch

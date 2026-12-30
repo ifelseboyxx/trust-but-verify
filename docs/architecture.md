@@ -93,7 +93,7 @@ For background reviews, the Host checks CLI launches with `status --work-dir <di
 
 You can follow the same progress yourself:
 
-- **Status bar**: `claude-hud`, `codex-hud`, `agy-hud` or any other reader of the shared progress file shows the running reviews that its own session started.
+- **Status bar**: `claude-hud`, `codex-hud`, `agy-hud`, `trae-hud`, `kimi-hud` or any other reader of the shared progress file shows the running reviews that its own session started.
 - **Any terminal**: open the project directory and run `python3 <skill_dir>/scripts/audit_runner.py watch`. It lists every review in the project and names the Host that started each one.
 
 ### Shared progress file (Agent Progress v1)

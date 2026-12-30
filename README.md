@@ -24,7 +24,7 @@ Reviews run locally by default, even when other CLIs are installed. For an indep
 
 - **Choose the review focus.** Name any of the [19 Lenses](docs/lenses.md) or let the Host select them for code, design, agent instructions, product experience or repository history.
 - **Independent reviews.** Choose from `codex`, `claude`, `opencode`, `agy`, `grok`, `kimi`, `codebuddy`, `traecli` and `mcode`. Shared findings are merged by root cause and retain their sources.
-- **See what each Reviewer is doing.** The Host reports the current file or command, tool calls and last output of every external Reviewer. `claude-hud`, `codex-hud` and `agy-hud` show the same progress in the status bar, and [`watch`](docs/architecture.md) shows it in any terminal.
+- **See what each Reviewer is doing.** The Host reports the current file or command, tool calls and last output of every external Reviewer. `claude-hud`, `codex-hud`, `agy-hud`, `trae-hud` and `kimi-hud` show the same progress in the status bar, and [`watch`](docs/architecture.md) shows it in any terminal.
 - **Pre/post zero-write gate**: A pure Python 3.9+ standard-library runner compares SHA-256 snapshots of Git `HEAD`, `status`, staged/unstaged diffs, `show-ref`, and untracked files before and after every review. Any post-run drift halts immediately with exit code `3`.
 - **Separate confirmed defects from open questions.** The Host checks every `P0`, `P1` and core logic, security or architecture claim. It records counter-evidence for refutations and marks unresolved checks `Inconclusive`. Only `Host-Verified` defects count toward totals and authorized fixes.
 
