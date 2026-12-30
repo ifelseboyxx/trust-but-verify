@@ -36,6 +36,8 @@ SESSION_ENV = {
     "claude": "CLAUDE_CODE_SESSION_ID",
     "codex": "CODEX_THREAD_ID",
     "agy": "ANTIGRAVITY_CONVERSATION_ID",
+    "kimi": "KIMI_CODE_SESSION_ID",
+    "traecli": "TRAECLI_THREAD_ID",
 }
 # An incomplete report was delivered but lost a Lens, and the format has no state of its own for that.
 END_STATES = {s: s for s in ("success", "failed", "timeout", "timeout_partial", "cancelled")} | {"incomplete": "failed"}

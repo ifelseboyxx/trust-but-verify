@@ -93,7 +93,7 @@ OpenCode 首轮最多 24 步。若超时且无输出，或已完成至少一步�
 
 你也可以自己看同一份进度：
 
-- **状态栏**：`claude-hud`、`codex-hud`、`agy-hud` 以及其他能读共享进度文件的工具，会自动显示自己会话发起的审查。
+- **状态栏**：`claude-hud`、`codex-hud`、`agy-hud`、`trae-hud`、`kimi-hud` 以及其他能读共享进度文件的工具，会自动显示自己会话发起的审查。
 - **任意终端**：进入项目目录，运行 `python3 <skill_dir>/scripts/audit_runner.py watch`。这里列出整个项目的审查，并标明由哪个宿主发起。
 
 ### 共享进度文件（Agent Progress v1）
